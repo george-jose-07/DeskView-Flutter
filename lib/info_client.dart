@@ -10,23 +10,30 @@ class InfoClient {
   final Map<String, Completer<Map<String, dynamic>>> _pending = {};
   int _next = 0;
   bool _ready = false;
+  int _generation = 0; // goes up on every open/close, to drop stale attempts
 
   bool get isReady => _ready;
 
   Future<void> open() async {
-    _ready = false;
-    await _channel?.close();
+    close();
+    final generation = _generation;
     final ch = await RtcService.instance.openChannel("info");
+    if (generation != _generation) {
+      ch.close();
+      throw Exception("The connection was reset");
+    }
     ch.onMessage = _onMessage;
     _channel = ch;
     // Say "hello" until the laptop answers, so nothing is sent before the channel is open
     for (var i = 0; i < 20; i++) {
+      if (generation != _generation) throw Exception("The connection was reset");
       _hello = Completer<void>();
       try {
         ch.send(RTCDataChannelMessage(jsonEncode({"op": "hello"})));
       } catch (_) {}
       try {
         await _hello!.future.timeout(const Duration(milliseconds: 600));
+        if (generation != _generation) break;
         _ready = true;
         return;
       } catch (_) {}
@@ -71,7 +78,15 @@ class InfoClient {
   }
 
   void close() {
+    _generation++;
     _ready = false;
     _channel?.close();
+    _channel = null;
+    // Fail anything still waiting, so the screen doesn't sit on a spinner
+    final waiting = _pending.values.toList();
+    _pending.clear();
+    for (final c in waiting) {
+      c.completeError(Exception("The connection was reset"));
+    }
   }
 }

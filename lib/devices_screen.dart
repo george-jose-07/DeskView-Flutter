@@ -2,8 +2,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'dashboard_screen.dart';
+import 'app_theme.dart';
 import 'phone_name.dart';
 import 'rtc_service.dart';
+import 'settings_screen.dart';
 
 class DevicesScreen extends StatelessWidget {
   const DevicesScreen({super.key});
@@ -91,6 +93,13 @@ class DevicesScreen extends StatelessWidget {
         title: const Text("Your devices"),
         actions: [
           IconButton(
+            icon: const Icon(Icons.tune),
+            tooltip: "Settings",
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const SettingsScreen()),
+            ),
+          ),
+          IconButton(
             icon: const Icon(Icons.phone_android),
             tooltip: "Name of this phone",
             onPressed: () => _renamePhone(context),
@@ -142,8 +151,9 @@ class DevicesScreen extends StatelessWidget {
                   );
                 }
                 return ListView.separated(
+                  padding: const EdgeInsets.all(16),
                   itemCount: docs.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  separatorBuilder: (_, __) => const SizedBox(height: 12),
                   itemBuilder: (context, i) {
                     final doc = docs[i];
                     final d = doc.data();
@@ -162,10 +172,13 @@ class DevicesScreen extends StatelessWidget {
                       if (ram != null) "$ram GB RAM",
                     ];
 
-                    return ListTile(
+                    return Card(
+                      clipBehavior: Clip.antiAlias,
+                      child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
                       leading: Icon(
                         Icons.laptop,
-                        color: access && online ? Colors.green : Colors.grey,
+                        color: access && online ? context.palette.good : context.palette.muted,
                       ),
                       title: Text(name),
                       subtitle: Text(
@@ -197,6 +210,7 @@ class DevicesScreen extends StatelessWidget {
                           ),
                         );
                       },
+                    ),
                     );
                   },
                 );
