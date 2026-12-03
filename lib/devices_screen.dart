@@ -1,11 +1,13 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import 'dashboard_screen.dart';
 import 'app_theme.dart';
 import 'phone_name.dart';
 import 'rtc_service.dart';
 import 'settings_screen.dart';
+import 'ui.dart' show Skeleton;
 
 class DevicesScreen extends StatelessWidget {
   const DevicesScreen({super.key});
@@ -115,7 +117,7 @@ class DevicesScreen extends StatelessWidget {
         ],
       ),
       body: user == null
-          ? const Center(child: CircularProgressIndicator())
+          ? const _DeviceSkeletons()
           : Column(
         children: [
           Expanded(
@@ -135,7 +137,7 @@ class DevicesScreen extends StatelessWidget {
                   );
                 }
                 if (!snapshot.hasData) {
-                  return const Center(child: CircularProgressIndicator());
+                  return const _DeviceSkeletons();
                 }
                 final docs = snapshot.data!.docs;
                 if (docs.isEmpty) {
@@ -148,7 +150,7 @@ class DevicesScreen extends StatelessWidget {
                         textAlign: TextAlign.center,
                       ),
                     ),
-                  );
+                  ).animate().fadeIn(duration: 400.ms);
                 }
                 return ListView.separated(
                   padding: const EdgeInsets.all(16),
@@ -211,7 +213,12 @@ class DevicesScreen extends StatelessWidget {
                         );
                       },
                     ),
-                    );
+                    )
+                        // Cards rise in one after another the first time the list
+                        // appears. Live updates keep the same widgets, so no replay.
+                        .animate()
+                        .fadeIn(duration: 300.ms, delay: (60 * (i < 8 ? i : 8)).ms)
+                        .slideY(begin: 0.08, end: 0, curve: Curves.easeOut);
                   },
                 );
               },
@@ -228,4 +235,43 @@ class DevicesScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Shimmering device cards shown while the list loads
+class _DeviceSkeletons extends StatelessWidget {
+  const _DeviceSkeletons();
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: "Loading your devices",
+    child: ListView.separated(
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      itemCount: 3,
+      separatorBuilder: (_, __) => const SizedBox(height: 12),
+      itemBuilder: (_, __) => const Card(
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+          child: Row(
+            children: [
+              Skeleton(width: 24, height: 24, radius: 6),
+              SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Skeleton(width: 140, height: 15),
+                    SizedBox(height: 10),
+                    Skeleton(width: 190, height: 11),
+                    SizedBox(height: 8),
+                    Skeleton(width: 150, height: 11),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }

@@ -1,10 +1,12 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import 'app_theme.dart';
 import 'devices_screen.dart';
 import 'firebase_options.dart';
 import 'login_screen.dart';
+import 'ui.dart' show reduceMotion;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -41,9 +43,7 @@ class _DeskViewAppState extends State<DeskViewApp> {
             stream: _auth,
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Scaffold(
-                  body: Center(child: CircularProgressIndicator()),
-                );
+                return const _Splash();
               }
               // Signed in: show the account's devices. Otherwise: the login screen.
               return snapshot.hasData ? const DevicesScreen() : const LoginScreen();
@@ -51,6 +51,29 @@ class _DeskViewAppState extends State<DeskViewApp> {
           ),
         );
       },
+    );
+  }
+}
+
+/// Shown for a moment while the app checks whether you are signed in
+class _Splash extends StatelessWidget {
+  const _Splash();
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = Icon(
+      Icons.desktop_windows_outlined,
+      size: 44,
+      color: context.palette.accent,
+    );
+    return Scaffold(
+      body: Center(
+        child: reduceMotion(context)
+            ? icon
+            : icon
+                .animate(onPlay: (c) => c.repeat(reverse: true))
+                .fade(begin: 0.35, end: 1, duration: 800.ms, curve: Curves.easeInOut),
+      ),
     );
   }
 }

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import 'app_theme.dart';
 import 'info_client.dart';
 import 'rtc_service.dart';
@@ -167,17 +168,21 @@ class _NetworkTabState extends State<NetworkTab> with AutomaticKeepAliveClientMi
   Widget _connectionPanel() {
     final c = _conn;
     if (c == null) {
+      if (_error.isEmpty) {
+        return Semantics(
+          label: "Reading the Wi-Fi details",
+          child: const Panel(child: SkeletonLines(count: 3)),
+        );
+      }
       return Panel(
-        child: _error.isEmpty
-            ? const Muted("Reading the Wi-Fi details...")
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(_error),
-                  const SizedBox(height: 8),
-                  OutlinedButton(onPressed: _start, child: const Text("Try again")),
-                ],
-              ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(_error),
+            const SizedBox(height: 8),
+            OutlinedButton(onPressed: _start, child: const Text("Try again")),
+          ],
+        ),
       );
     }
     final connected = c["connected"] == true;
@@ -211,16 +216,22 @@ class _NetworkTabState extends State<NetworkTab> with AutomaticKeepAliveClientMi
     return "${numOr0(ping["avg_ms"]).round()} ms";
   }
 
-  Widget _headline(String label, String value) {
+  Widget _headline(String label, String value, {bool loading = false}) {
     return Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Muted(label, size: 11),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-          ),
+          if (loading)
+            const Padding(
+              padding: EdgeInsets.only(top: 4),
+              child: Skeleton(width: 56, height: 20),
+            )
+          else
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            ),
         ],
       ),
     );
@@ -228,15 +239,17 @@ class _NetworkTabState extends State<NetworkTab> with AutomaticKeepAliveClientMi
 
   Widget _headlines() {
     final link = numOrNull(_conn?["rx_mbps"]);
+    final pinging = _checking && asMap(_quality?["router"]).isEmpty;
+    final reading = _conn == null && _error.isEmpty;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 14),
       child: Row(
         children: [
-          _headline("Router ping", _ping(_quality?["router"])),
+          _headline("Router ping", _ping(_quality?["router"]), loading: pinging),
           const SizedBox(width: 8),
-          _headline("Internet ping", _ping(_quality?["internet"])),
+          _headline("Internet ping", _ping(_quality?["internet"]), loading: pinging),
           const SizedBox(width: 8),
-          _headline("Link speed", link == null ? "-" : "${link.round()} Mbps"),
+          _headline("Link speed", link == null ? "-" : "${link.round()} Mbps", loading: reading),
         ],
       ),
     );
@@ -273,6 +286,31 @@ class _NetworkTabState extends State<NetworkTab> with AutomaticKeepAliveClientMi
     );
   }
 
+  /// Placeholder rows shaped like the network list
+  List<Widget> _networkSkeletons() => [
+    for (var i = 0; i < 4; i++)
+      const Padding(
+        padding: EdgeInsets.symmetric(vertical: 7),
+        child: Row(
+          children: [
+            Skeleton(width: 8, height: 8, radius: 4),
+            SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Skeleton(width: 140, height: 14),
+                  SizedBox(height: 5),
+                  Skeleton(width: 200, height: 10),
+                ],
+              ),
+            ),
+            Skeleton(width: 28, height: 11),
+          ],
+        ),
+      ),
+  ];
+
   List<Widget> _networks() {
     final p = context.palette;
     final scan = _scan;
@@ -288,10 +326,11 @@ class _NetworkTabState extends State<NetworkTab> with AutomaticKeepAliveClientMi
         _runScan,
       ),
       if (_scanError.isNotEmpty) Text(_scanError, style: TextStyle(color: p.bad)),
+      if (_scanning && scan == null) ..._networkSkeletons(),
       if (advice["message"] != null)
         Panel(child: Text("${advice["message"]}", style: const TextStyle(fontSize: 12))),
       if (scan != null && networks.isEmpty) const Muted("No networks were found."),
-      for (final n in networks)
+      for (final (i, n) in networks.indexed)
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 7),
           child: Row(
@@ -316,7 +355,11 @@ class _NetworkTabState extends State<NetworkTab> with AutomaticKeepAliveClientMi
               Muted("${numOr0(n["signal"]).round()}%"),
             ],
           ),
-        ),
+        )
+            // the list reveals top to bottom once; later refreshes keep their place
+            .animate()
+            .fadeIn(duration: 250.ms, delay: (40 * (i < 10 ? i : 10)).ms)
+            .slideX(begin: 0.04, end: 0, curve: Curves.easeOut),
     ];
   }
 
@@ -345,6 +388,11 @@ class _NetworkTabState extends State<NetworkTab> with AutomaticKeepAliveClientMi
         _runQuality,
       ),
       if (_qualityError.isNotEmpty) Text(_qualityError, style: TextStyle(color: p.bad)),
+      if (_checking && q == null)
+        const Padding(
+          padding: EdgeInsets.only(top: 14),
+          child: SkeletonLines(count: 4),
+        ),
       if (q != null) ...[
         for (final m in messages)
           Padding(

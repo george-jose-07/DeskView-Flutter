@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import 'app_theme.dart';
 import 'ui.dart';
 
@@ -82,7 +83,10 @@ class SystemTab extends StatelessWidget {
                     margin: const EdgeInsets.symmetric(horizontal: 1.5),
                     color: p.line,
                     alignment: Alignment.bottomCenter,
-                    child: Container(
+                    // the bar glides to each new reading
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 400),
+                      curve: Curves.easeOut,
                       height: (18 * v / 100).clamp(1.5, 18.0).toDouble(),
                       color: p.level(v),
                     ),
@@ -164,17 +168,45 @@ class SystemTab extends StatelessWidget {
     return ValueListenableBuilder<Map<String, dynamic>?>(
       valueListenable: stats,
       builder: (context, s, _) {
-        if (s == null) {
-          return const Center(child: Muted("Waiting for the first reading..."));
-        }
+        if (s == null) return const _SystemSkeleton();
+        // The Animate wrapper keeps its state between readings, so the reveal
+        // plays once when the data first appears and not on every update.
         return ListView(
           key: const PageStorageKey("system"),
           padding: const EdgeInsets.all(12),
           children: _content(context, s),
-        );
+        ).animate().fadeIn(duration: 350.ms).slideY(begin: 0.03, end: 0, curve: Curves.easeOut);
       },
     );
   }
+}
+
+/// Shimmering outline of the System tab, shown while waiting for a reading
+class _SystemSkeleton extends StatelessWidget {
+  const _SystemSkeleton();
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: "Waiting for the first reading",
+    child: ListView(
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(12),
+      children: const [
+        SkeletonChartPanel(),
+        SizedBox(height: 10),
+        SkeletonChartPanel(),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: 4, vertical: 18),
+          child: Skeleton(width: 120, height: 12),
+        ),
+        Divider(height: 1),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: 4, vertical: 14),
+          child: SkeletonLines(count: 4),
+        ),
+      ],
+    ),
+  );
 }
 
 class _Section extends StatelessWidget {

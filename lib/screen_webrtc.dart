@@ -5,6 +5,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'app_theme.dart';
+import 'desk_loader.dart';
 import 'rtc_service.dart';
 
 /// Reads the picture size straight from a JPEG, without decoding it.
@@ -127,6 +129,16 @@ class _ScreenWebRTCScreenState extends State<ScreenWebRTCScreen> {
     } catch (e) {
       if (mounted) setState(() => error = "Could not connect: $e");
     }
+  }
+
+  // Starts over after an error: closes anything half-open, then opens again
+  void _retry() {
+    screenChannel?.close();
+    controlChannel?.close();
+    screenChannel = null;
+    controlChannel = null;
+    setState(() => error = "");
+    open();
   }
 
   // The laptop tells us which screens exist and what quality it is sending
@@ -525,8 +537,27 @@ class _ScreenWebRTCScreenState extends State<ScreenWebRTCScreen> {
   Widget _picture() {
     final frame = latestFrame;
     if (frame == null) {
-      return Center(
-        child: error.isNotEmpty ? Text(error) : const CircularProgressIndicator(),
+      // Own background, so the text stays readable in the black horizontal view
+      return ColoredBox(
+        color: context.palette.background,
+        child: error.isNotEmpty
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(error, textAlign: TextAlign.center),
+                      const SizedBox(height: 12),
+                      OutlinedButton(onPressed: _retry, child: const Text("Try again")),
+                    ],
+                  ),
+                ),
+              )
+            : const LinkLoader(
+                title: "Opening the laptop screen",
+                detail: "Waiting for the first picture...",
+              ),
       );
     }
 

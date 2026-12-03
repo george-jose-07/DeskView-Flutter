@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import 'about_tab.dart';
 import 'app_theme.dart';
+import 'connecting_screen.dart';
 import 'files_screen.dart';
 import 'network_tab.dart';
 import 'rtc_service.dart';
@@ -37,6 +39,11 @@ class _DashboardScreenState extends State<DashboardScreen>
   final List<double> downHistory = [];
   final List<double> upHistory = [];
 
+  /// Becomes true when the first reading arrives. Until then the connecting
+  /// screen is shown. It stays true afterwards, so a dropped connection keeps
+  /// the dashboard (and the status in the app bar) instead of hiding it.
+  bool _seen = false;
+
   @override
   void initState() {
     super.initState();
@@ -59,6 +66,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   void _recordHistory() {
     final s = rtc.stats.value;
     if (s == null) return;
+    if (!_seen && mounted) setState(() => _seen = true);
     _push(cpuHistory, _num(s['cpu_percent']));
     _push(ramHistory, _num(s['ram_percent']));
     _push(gpuHistory, _num(s['gpu_percent']));
@@ -125,74 +133,110 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
+  Widget _connecting() {
+    return ListenableBuilder(
+      key: const ValueKey('connecting'),
+      listenable: rtc.status,
+      builder: (context, _) => ConnectingView(
+        deviceName: widget.deviceName,
+        status: rtc.status.value,
+        onRetry: () => rtc.reconnect(),
+        onBack: () => Navigator.of(context).maybePop(),
+      ),
+    );
+  }
+
+  Widget _dashboard(AppPalette p) {
+    return LayoutBuilder(
+      key: const ValueKey('dashboard'),
+      builder: (context, box) => Column(
+        children: [
+          // hidden on short (sideways) screens so the tabs keep their room
+          if (box.maxHeight >= 460)
+            ValueListenableBuilder<Map<String, dynamic>?>(
+              valueListenable: rtc.stats,
+              builder: (context, s, _) => SummaryHeader(stats: s)
+                  .animate()
+                  .fadeIn(duration: 450.ms, delay: 150.ms)
+                  .slideY(begin: -0.08, end: 0, curve: Curves.easeOut),
+            ),
+          TabBar(
+            controller: _tabs,
+            indicatorColor: p.text,
+            labelColor: p.text,
+            unselectedLabelColor: p.muted,
+            dividerColor: p.line,
+            tabs: const [Tab(text: "System"), Tab(text: "Network"), Tab(text: "About")],
+          ),
+          Expanded(
+            child: TabBarView(
+              controller: _tabs,
+              children: [
+                SystemTab(
+                  stats: rtc.stats,
+                  cpuHistory: cpuHistory,
+                  ramHistory: ramHistory,
+                  gpuHistory: gpuHistory,
+                ),
+                NetworkTab(
+                  tabs: _tabs,
+                  tabIndex: 1,
+                  downHistory: downHistory,
+                  upHistory: upHistory,
+                ),
+                const AboutTab(),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     return Scaffold(
       appBar: _appBar(),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
-          child: Row(
-            children: [
-              Expanded(
-                child: _BottomAction(
-                  icon: Icons.desktop_windows_outlined,
-                  label: "View screen",
-                  onTap: () => _open(const ScreenWebRTCScreen()),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _BottomAction(
-                  icon: Icons.folder_shared_outlined,
-                  label: "Shared folders",
-                  onTap: () => _open(const FilesScreen()),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-      body: LayoutBuilder(
-        builder: (context, box) => Column(
-          children: [
-            // hidden on short (sideways) screens so the tabs keep their room
-            if (box.maxHeight >= 460)
-              ValueListenableBuilder<Map<String, dynamic>?>(
-                valueListenable: rtc.stats,
-                builder: (context, s, _) => SummaryHeader(stats: s),
-              ),
-            TabBar(
-              controller: _tabs,
-              indicatorColor: p.text,
-              labelColor: p.text,
-              unselectedLabelColor: p.muted,
-              dividerColor: p.line,
-              tabs: const [Tab(text: "System"), Tab(text: "Network"), Tab(text: "About")],
-            ),
-            Expanded(
-              child: TabBarView(
-                controller: _tabs,
+      // dimmed and untappable until there is a connection to use
+      bottomNavigationBar: IgnorePointer(
+        ignoring: !_seen,
+        child: AnimatedOpacity(
+          opacity: _seen ? 1 : 0.35,
+          duration: const Duration(milliseconds: 300),
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+              child: Row(
                 children: [
-                  SystemTab(
-                    stats: rtc.stats,
-                    cpuHistory: cpuHistory,
-                    ramHistory: ramHistory,
-                    gpuHistory: gpuHistory,
+                  Expanded(
+                    child: _BottomAction(
+                      icon: Icons.desktop_windows_outlined,
+                      label: "View screen",
+                      onTap: () => _open(const ScreenWebRTCScreen()),
+                    ),
                   ),
-                  NetworkTab(
-                    tabs: _tabs,
-                    tabIndex: 1,
-                    downHistory: downHistory,
-                    upHistory: upHistory,
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _BottomAction(
+                      icon: Icons.folder_shared_outlined,
+                      label: "Shared folders",
+                      onTap: () => _open(const FilesScreen()),
+                    ),
                   ),
-                  const AboutTab(),
                 ],
               ),
             ),
-          ],
+          ),
         ),
+      ),
+      body: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 400),
+        layoutBuilder: (current, previous) => Stack(
+          fit: StackFit.expand,
+          children: [...previous, if (current != null) current],
+        ),
+        child: _seen ? _dashboard(p) : _connecting(),
       ),
     );
   }

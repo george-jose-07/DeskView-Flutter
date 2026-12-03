@@ -4,10 +4,12 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'desk_loader.dart';
 import 'rtc_service.dart';
 
 class FilesScreen extends StatefulWidget {
@@ -23,6 +25,7 @@ class _FilesScreenState extends State<FilesScreen> {
   List<Map<String, dynamic>> _entries = [];
   bool _truncated = false;
   bool _loading = true;
+  bool _loaded = false; // true once a folder has been listed: later loads are short
   String _error = "";
 
   // One transfer (download or upload) at a time
@@ -180,6 +183,7 @@ class _FilesScreenState extends State<FilesScreen> {
         _entries = list;
         _truncated = reply["truncated"] == true;
         _loading = false;
+        _loaded = true;
       });
     } catch (e) {
       if (!mounted) return;
@@ -415,7 +419,15 @@ class _FilesScreenState extends State<FilesScreen> {
   }
 
   Widget _body() {
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading) {
+      // First open: the full link loader. Moving between folders: just the bars.
+      return _loaded
+          ? const Center(child: DeskLoader(label: "Loading folder..."))
+          : const LinkLoader(
+              title: "Opening shared folders",
+              detail: "Asking the laptop which folders are shared...",
+            );
+    }
     if (_error.isNotEmpty) {
       return Center(
         child: Padding(
@@ -448,8 +460,14 @@ class _FilesScreenState extends State<FilesScreen> {
       );
     }
     return ListView(
+      // a new key per folder, so each folder's rows reveal again
+      key: ValueKey(_path),
       children: [
-        ..._entries.map(_row),
+        for (final (i, e) in _entries.indexed)
+          _row(e)
+              .animate()
+              .fadeIn(duration: 250.ms, delay: (30 * (i < 12 ? i : 12)).ms)
+              .slideX(begin: 0.04, end: 0, curve: Curves.easeOut),
         if (_truncated)
           const Padding(
             padding: EdgeInsets.all(16),

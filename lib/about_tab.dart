@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import 'app_theme.dart';
+import 'desk_loader.dart';
 import 'info_client.dart';
 import 'rtc_service.dart';
 import 'ui.dart';
@@ -315,7 +317,7 @@ class _AboutTabState extends State<AboutTab> with AutomaticKeepAliveClientMixin 
     super.build(context);
 
     if (_loading) {
-      return const Center(child: Muted("Reading the hardware details..."));
+      return const Center(child: DeskLoader(label: "Reading the hardware details..."));
     }
 
     if (_error.isNotEmpty) {
@@ -338,7 +340,12 @@ class _AboutTabState extends State<AboutTab> with AutomaticKeepAliveClientMixin 
       key: const PageStorageKey("about"),
       padding: const EdgeInsets.all(12),
       children: [
-        ..._sections(_data ?? {}),
+        // panels rise in one after another when the details first appear
+        for (final (i, panel) in _sections(_data ?? {}).indexed)
+          panel
+              .animate()
+              .fadeIn(duration: 300.ms, delay: (70 * (i < 6 ? i : 6)).ms)
+              .slideY(begin: 0.05, end: 0, curve: Curves.easeOut),
         Muted("Read ${_data?["read_at"] ?? '-'}", size: 11),
         const SizedBox(height: 8),
         Row(
