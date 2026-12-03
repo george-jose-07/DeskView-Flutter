@@ -10,7 +10,8 @@ import 'ui.dart' show reduceMotion;
 class DeskLoader extends StatelessWidget {
   final String? label;
   final double size; // height of the tallest bar
-  const DeskLoader({super.key, this.label, this.size = 40});
+  final Color? color; // defaults to the theme's accent color
+  const DeskLoader({super.key, this.label, this.size = 40, this.color});
 
   static const _levels = [0.5, 0.85, 1.0, 0.7, 0.4];
 
@@ -25,7 +26,7 @@ class DeskLoader extends StatelessWidget {
         width: barWidth,
         height: size,
         decoration: BoxDecoration(
-          color: p.accent,
+          color: color ?? p.accent,
           borderRadius: BorderRadius.circular(barWidth / 2),
         ),
       );

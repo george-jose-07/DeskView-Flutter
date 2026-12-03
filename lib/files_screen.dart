@@ -9,7 +9,9 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'connecting_screen.dart' show describeError;
 import 'desk_loader.dart';
+import 'link_watch.dart';
 import 'rtc_service.dart';
 
 class FilesScreen extends StatefulWidget {
@@ -20,6 +22,8 @@ class FilesScreen extends StatefulWidget {
 }
 
 class _FilesScreenState extends State<FilesScreen> {
+  final _watch = LinkWatch(); // true when the connection to the laptop has dropped
+  bool _wasLost = false;
   RTCDataChannel? _channel;
   String _path = "/";
   List<Map<String, dynamic>> _entries = [];
@@ -48,11 +52,13 @@ class _FilesScreenState extends State<FilesScreen> {
   @override
   void initState() {
     super.initState();
+    _watch.addListener(_onLinkChange);
     _open();
   }
 
   @override
   void dispose() {
+    _watch.dispose();
     _sink?.close();
     _channel?.close();
     super.dispose();
@@ -62,17 +68,36 @@ class _FilesScreenState extends State<FilesScreen> {
 
   // ---------- connection ----------
 
-  Future<void> _open() async {
+  // A dropped connection ends any transfer; after a reconnect the folder is
+  // opened again on a new channel, in the same place as before.
+  void _onLinkChange() {
+    if (!mounted) return;
+    if (_watch.value) {
+      _wasLost = true;
+      _finish("The connection was lost");
+    } else if (_wasLost) {
+      _wasLost = false;
+      _channel?.close();
+      _channel = null;
+      setState(() {
+        _loading = true;
+        _error = "";
+      });
+      _open(path: _path);
+    }
+  }
+
+  Future<void> _open({String path = "/"}) async {
     try {
       final ch = await RtcService.instance.openChannel("files");
       ch.onMessage = _onMessage;
       _channel = ch;
       await _waitUntilReady();
-      await _load("/");
+      await _load(path);
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = "Could not connect: $e";
+        _error = describeError(e);
         _loading = false;
       });
     }
@@ -188,7 +213,7 @@ class _FilesScreenState extends State<FilesScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = "$e";
+        _error = describeError(e);
         _loading = false;
       });
     }
@@ -501,7 +526,9 @@ class _FilesScreenState extends State<FilesScreen> {
             ),
           ],
         ),
-        body: Column(
+        body: LinkGuard(
+          watch: _watch,
+          child: Column(
           children: [
             if (_transferring) ...[
               LinearProgressIndicator(value: _progressValue),
@@ -512,6 +539,7 @@ class _FilesScreenState extends State<FilesScreen> {
             ],
             Expanded(child: _body()),
           ],
+        ),
         ),
       ),
     );

@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'about_tab.dart';
 import 'app_theme.dart';
 import 'connecting_screen.dart';
 import 'files_screen.dart';
+import 'link_watch.dart';
 import 'network_tab.dart';
 import 'rtc_service.dart';
 import 'screen_webrtc.dart';
@@ -13,6 +15,9 @@ import 'system_tab.dart';
 import 'ui.dart';
 
 double _num(dynamic v) => numOr0(v);
+
+/// How long the first connection may take before it counts as timed out
+const _connectTimeout = Duration(seconds: 30);
 
 class DashboardScreen extends StatefulWidget {
   final String deviceId;
@@ -31,6 +36,7 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen>
     with SingleTickerProviderStateMixin {
   final rtc = RtcService.instance;
+  final _watch = LinkWatch(); // true when a working connection has dropped
   late final TabController _tabs = TabController(length: 3, vsync: this);
 
   final List<double> cpuHistory = [];
@@ -40,9 +46,14 @@ class _DashboardScreenState extends State<DashboardScreen>
   final List<double> upHistory = [];
 
   /// Becomes true when the first reading arrives. Until then the connecting
-  /// screen is shown. It stays true afterwards, so a dropped connection keeps
-  /// the dashboard (and the status in the app bar) instead of hiding it.
+  /// screen is shown. It stays true afterwards: if the connection drops, the
+  /// connection-lost screen is laid over the dashboard (see LinkGuard), so the
+  /// tabs keep their state for when it comes back.
   bool _seen = false;
+
+  Timer? _connectTimer;
+  bool _timedOut = false; // no reading arrived within _connectTimeout
+  String? _startError; // an error thrown while starting the connection
 
   @override
   void initState() {
@@ -51,9 +62,35 @@ class _DashboardScreenState extends State<DashboardScreen>
     _start();
   }
 
+  void _armTimeout() {
+    _connectTimer?.cancel();
+    _connectTimer = Timer(_connectTimeout, () {
+      if (mounted && !_seen) setState(() => _timedOut = true);
+    });
+  }
+
   Future<void> _start() async {
-    await rtc.selectDevice(widget.deviceId);
-    await rtc.connect();
+    _armTimeout();
+    try {
+      await rtc.selectDevice(widget.deviceId);
+      await rtc.connect();
+    } catch (e) {
+      if (mounted && !_seen) setState(() => _startError = describeError(e));
+    }
+  }
+
+  // "Try again" on the timeout or error screen
+  Future<void> _retryConnect() async {
+    setState(() {
+      _timedOut = false;
+      _startError = null;
+    });
+    _armTimeout();
+    try {
+      await Future.sync(() => rtc.reconnect());
+    } catch (e) {
+      if (mounted && !_seen) setState(() => _startError = describeError(e));
+    }
   }
 
   void _push(List<double> list, double value) {
@@ -66,7 +103,10 @@ class _DashboardScreenState extends State<DashboardScreen>
   void _recordHistory() {
     final s = rtc.stats.value;
     if (s == null) return;
-    if (!_seen && mounted) setState(() => _seen = true);
+    if (!_seen && mounted) {
+      _connectTimer?.cancel();
+      setState(() => _seen = true);
+    }
     _push(cpuHistory, _num(s['cpu_percent']));
     _push(ramHistory, _num(s['ram_percent']));
     _push(gpuHistory, _num(s['gpu_percent']));
@@ -77,6 +117,8 @@ class _DashboardScreenState extends State<DashboardScreen>
   @override
   void dispose() {
     rtc.stats.removeListener(_recordHistory);
+    _connectTimer?.cancel();
+    _watch.dispose(); // before disconnect(), so leaving doesn't count as "lost"
     _tabs.dispose();
     rtc.disconnect(); // leaving this screen ends the connection
     super.dispose();
@@ -90,9 +132,19 @@ class _DashboardScreenState extends State<DashboardScreen>
     return AppBar(
       titleSpacing: 0,
       title: ListenableBuilder(
-        listenable: Listenable.merge([rtc.status, rtc.stats]),
+        listenable: Listenable.merge([rtc.status, rtc.stats, _watch]),
         builder: (context, _) {
-          final (message, color) = healthOf(context.palette, rtc.status.value, rtc.stats.value);
+          final p = context.palette;
+          final lost = _seen && _watch.value;
+          var (message, color) = healthOf(p, rtc.status.value, rtc.stats.value);
+          // "Connection unstable" is never shown as it is: a short blip reads
+          // as a check, and one that lasts is a lost connection.
+          if (message.contains("unstable")) {
+            message = lost ? "Connection lost" : "Checking connection...";
+            color = lost ? p.bad : p.warn;
+          } else if (lost) {
+            color = p.bad;
+          }
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -107,7 +159,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
-                        color: color == context.palette.good ? context.palette.text : color,
+                        color: color == p.good ? p.text : color,
                       ),
                     ),
                   ),
@@ -140,55 +192,61 @@ class _DashboardScreenState extends State<DashboardScreen>
       builder: (context, _) => ConnectingView(
         deviceName: widget.deviceName,
         status: rtc.status.value,
-        onRetry: () => rtc.reconnect(),
+        timedOut: _timedOut,
+        errorText: _startError,
+        onRetry: _retryConnect,
         onBack: () => Navigator.of(context).maybePop(),
       ),
     );
   }
 
   Widget _dashboard(AppPalette p) {
-    return LayoutBuilder(
+    return LinkGuard(
       key: const ValueKey('dashboard'),
-      builder: (context, box) => Column(
-        children: [
-          // hidden on short (sideways) screens so the tabs keep their room
-          if (box.maxHeight >= 460)
-            ValueListenableBuilder<Map<String, dynamic>?>(
-              valueListenable: rtc.stats,
-              builder: (context, s, _) => SummaryHeader(stats: s)
-                  .animate()
-                  .fadeIn(duration: 450.ms, delay: 150.ms)
-                  .slideY(begin: -0.08, end: 0, curve: Curves.easeOut),
-            ),
-          TabBar(
-            controller: _tabs,
-            indicatorColor: p.text,
-            labelColor: p.text,
-            unselectedLabelColor: p.muted,
-            dividerColor: p.line,
-            tabs: const [Tab(text: "System"), Tab(text: "Network"), Tab(text: "About")],
-          ),
-          Expanded(
-            child: TabBarView(
+      watch: _watch,
+      deviceName: widget.deviceName,
+      child: LayoutBuilder(
+        builder: (context, box) => Column(
+          children: [
+            // hidden on short (sideways) screens so the tabs keep their room
+            if (box.maxHeight >= 460)
+              ValueListenableBuilder<Map<String, dynamic>?>(
+                valueListenable: rtc.stats,
+                builder: (context, s, _) => SummaryHeader(stats: s)
+                    .animate()
+                    .fadeIn(duration: 450.ms, delay: 150.ms)
+                    .slideY(begin: -0.08, end: 0, curve: Curves.easeOut),
+              ),
+            TabBar(
               controller: _tabs,
-              children: [
-                SystemTab(
-                  stats: rtc.stats,
-                  cpuHistory: cpuHistory,
-                  ramHistory: ramHistory,
-                  gpuHistory: gpuHistory,
-                ),
-                NetworkTab(
-                  tabs: _tabs,
-                  tabIndex: 1,
-                  downHistory: downHistory,
-                  upHistory: upHistory,
-                ),
-                const AboutTab(),
-              ],
+              indicatorColor: p.text,
+              labelColor: p.text,
+              unselectedLabelColor: p.muted,
+              dividerColor: p.line,
+              tabs: const [Tab(text: "System"), Tab(text: "Network"), Tab(text: "About")],
             ),
-          ),
-        ],
+            Expanded(
+              child: TabBarView(
+                controller: _tabs,
+                children: [
+                  SystemTab(
+                    stats: rtc.stats,
+                    cpuHistory: cpuHistory,
+                    ramHistory: ramHistory,
+                    gpuHistory: gpuHistory,
+                  ),
+                  NetworkTab(
+                    tabs: _tabs,
+                    tabIndex: 1,
+                    downHistory: downHistory,
+                    upHistory: upHistory,
+                  ),
+                  const AboutTab(),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -198,34 +256,41 @@ class _DashboardScreenState extends State<DashboardScreen>
     final p = context.palette;
     return Scaffold(
       appBar: _appBar(),
-      // dimmed and untappable until there is a connection to use
-      bottomNavigationBar: IgnorePointer(
-        ignoring: !_seen,
-        child: AnimatedOpacity(
-          opacity: _seen ? 1 : 0.35,
-          duration: const Duration(milliseconds: 300),
-          child: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _BottomAction(
-                      icon: Icons.desktop_windows_outlined,
-                      label: "View screen",
-                      onTap: () => _open(const ScreenWebRTCScreen()),
-                    ),
+      // dimmed and untappable until there is a working connection to use
+      bottomNavigationBar: ValueListenableBuilder<bool>(
+        valueListenable: _watch,
+        builder: (context, lost, child) {
+          final on = _seen && !lost;
+          return IgnorePointer(
+            ignoring: !on,
+            child: AnimatedOpacity(
+              opacity: on ? 1 : 0.35,
+              duration: const Duration(milliseconds: 300),
+              child: child,
+            ),
+          );
+        },
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _BottomAction(
+                    icon: Icons.desktop_windows_outlined,
+                    label: "View screen",
+                    onTap: () => _open(const ScreenWebRTCScreen()),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _BottomAction(
-                      icon: Icons.folder_shared_outlined,
-                      label: "Shared folders",
-                      onTap: () => _open(const FilesScreen()),
-                    ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _BottomAction(
+                    icon: Icons.folder_shared_outlined,
+                    label: "Shared folders",
+                    onTap: () => _open(const FilesScreen()),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
@@ -6,6 +7,7 @@ import 'app_theme.dart';
 import 'devices_screen.dart';
 import 'firebase_options.dart';
 import 'login_screen.dart';
+import 'phone_registry.dart';
 import 'ui.dart' show reduceMotion;
 
 void main() async {
@@ -27,6 +29,23 @@ class DeskViewApp extends StatefulWidget {
 class _DeskViewAppState extends State<DeskViewApp> {
   // created once, so changing the theme doesn't restart the sign-in check
   final _auth = FirebaseAuth.instance.authStateChanges();
+  StreamSubscription<User?>? _authSub;
+
+  @override
+  void initState() {
+    super.initState();
+    // Save this phone to Firebase whenever someone is signed in: right after
+    // a login, and when the app starts with a saved login
+    _authSub = _auth.listen((user) {
+      if (user != null) registerThisPhone(user);
+    });
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {

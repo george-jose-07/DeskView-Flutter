@@ -1,6 +1,8 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'app_theme.dart';
+import 'desk_loader.dart';
+import 'signup_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -16,6 +18,7 @@ class _LoginScreenState extends State<LoginScreen> {
   bool isLoading = false;
 
   Future<void> login() async {
+    if (isLoading) return;
     setState(() {
       isLoading = true;
       errorMessage = "";
@@ -33,6 +36,10 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  void _openSignUp() {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SignUpScreen()));
+  }
+
   @override
   void dispose() {
     emailController.dispose();
@@ -42,6 +49,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -77,19 +85,30 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 20),
                     if (errorMessage.isNotEmpty) ...[
-                      Text(errorMessage, style: TextStyle(color: context.palette.bad)),
+                      Text(errorMessage, style: TextStyle(color: p.bad)),
                       const SizedBox(height: 12),
                     ],
                     FilledButton(
-                      onPressed: isLoading ? null : login,
+                      onPressed: login,
                       style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
                       child: isLoading
-                          ? const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
+                          ? DeskLoader(
+                              size: 18,
+                              color: Theme.of(context).colorScheme.onPrimary,
+                            )
                           : const Text("Log in"),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text("New to DeskView?",
+                            style: TextStyle(fontSize: 13, color: p.muted)),
+                        TextButton(
+                          onPressed: isLoading ? null : _openSignUp,
+                          child: const Text("Create an account"),
+                        ),
+                      ],
                     ),
                   ],
                 ),

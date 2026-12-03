@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'package:deskview/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'app_theme.dart';
 import 'ui.dart';
 
-/// Where the first connection to a laptop currently stands
+/// Where the connection to a laptop currently stands
 enum LinkPhase { connecting, retrying, reading, failed }
 
 /// Works out the phase from the text RtcService puts in `status`
@@ -17,12 +17,30 @@ LinkPhase linkPhaseOf(String status) {
   return LinkPhase.connecting;
 }
 
-/// Shown instead of the dashboard until the first reading arrives.
+/// Turns an error into a sentence that can be shown to the person.
+String describeError(Object e) {
+  if (e is TimeoutException) {
+    return "The laptop didn't answer in time. Check that it is on, online and "
+        "running DeskView.";
+  }
+  var text = e.toString();
+  for (final prefix in const ["Exception: ", "Error: "]) {
+    if (text.startsWith(prefix)) text = text.substring(prefix.length);
+  }
+  return text;
+}
+
+/// Shown instead of the dashboard until the first reading arrives, and (with
+/// [lost] set) on top of it when a working connection drops, for example
+/// because the laptop was switched off or DeskView was closed there.
 /// A dot travels from the phone to the laptop while connecting; the line
 /// fills in when connected and breaks when the laptop can't be reached.
 class ConnectingView extends StatefulWidget {
   final String deviceName;
   final String status;
+  final bool lost;
+  final bool timedOut; // the connection did not come up in time
+  final String? errorText; // an error from starting the connection
   final VoidCallback onRetry;
   final VoidCallback onBack;
 
@@ -32,6 +50,9 @@ class ConnectingView extends StatefulWidget {
     required this.status,
     required this.onRetry,
     required this.onBack,
+    this.lost = false,
+    this.timedOut = false,
+    this.errorText,
   });
 
   @override
@@ -59,21 +80,65 @@ class _ConnectingViewState extends State<ConnectingView> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final phase = linkPhaseOf(widget.status);
+    final lost = widget.lost;
     final name = widget.deviceName;
 
+    // "Connection unstable" is not shown as text: once it has lasted long
+    // enough to matter it counts as a lost connection that is being retried.
+    final phase = (widget.timedOut || widget.errorText != null)
+        ? LinkPhase.failed
+        : (lost && widget.status.contains("unstable"))
+            ? LinkPhase.retrying
+            : linkPhaseOf(widget.status);
+
     final (title, detail) = switch (phase) {
-      LinkPhase.connecting => (
-        "Connecting to $name",
-        "Reaching your laptop. This usually takes a few seconds.",
-      ),
-      LinkPhase.retrying => ("Still trying to reach $name", widget.status),
+      LinkPhase.connecting => lost
+          ? ("Reconnecting to $name", "Trying to reach your laptop again.")
+          : (
+              "Connecting to $name",
+              "Reaching your laptop. This usually takes a few seconds.",
+            ),
+      LinkPhase.retrying => lost
+          ? (
+              "Lost connection to $name",
+              "The laptop may have turned off, gone to sleep, or closed DeskView.",
+            )
+          : ("Still trying to reach $name", widget.status),
       LinkPhase.reading => ("Connected to $name", "Reading system data..."),
-      LinkPhase.failed => (
-        "Couldn't reach $name",
-        "Check that the laptop is on and DeskView is running, then try again.",
-      ),
+      LinkPhase.failed => widget.timedOut
+          ? (
+              "Connection timed out",
+              "$name didn't answer. Make sure the laptop is on, connected to the "
+                  "internet and running DeskView, then try again.",
+            )
+          : widget.errorText != null
+              ? (
+                  "Couldn't connect to $name",
+                  "Something went wrong while connecting.",
+                )
+              : lost
+                  ? (
+                      "$name is offline",
+                      "Turn the laptop on and make sure DeskView is running, then reconnect.",
+                    )
+                  : (
+                      "Couldn't reach $name",
+                      "Check that the laptop is on and DeskView is running, then try again.",
+                    ),
     };
+
+    // one more small line: the raw error, or the countdown to the next retry
+    final String? statusExtra =
+        (phase == LinkPhase.failed && widget.status.startsWith("Error"))
+            ? widget.status
+            : (lost && phase == LinkPhase.retrying && widget.status.contains("retrying"))
+                ? widget.status
+                : null;
+    final String? extra = widget.errorText ?? statusExtra;
+
+    final canRetry =
+        phase == LinkPhase.failed || (lost && phase == LinkPhase.retrying);
+    final showButtons = canRetry || lost;
 
     return Center(
       child: SingleChildScrollView(
@@ -104,10 +169,10 @@ class _ConnectingViewState extends State<ConnectingView> {
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 13, color: p.muted),
                       ),
-                      if (phase == LinkPhase.failed && widget.status.startsWith("Error")) ...[
+                      if (extra != null) ...[
                         const SizedBox(height: 8),
                         Text(
-                          widget.status,
+                          extra,
                           maxLines: 3,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,
@@ -127,10 +192,14 @@ class _ConnectingViewState extends State<ConnectingView> {
                     style: TextStyle(fontSize: 12, color: p.warn),
                   ).animate().fadeIn(duration: 400.ms),
                 ),
-              if (phase == LinkPhase.failed) ...[
+              if (showButtons) ...[
                 const SizedBox(height: 24),
                 ...[
-                  FilledButton(onPressed: widget.onRetry, child: const Text("Try again")),
+                  if (canRetry)
+                    FilledButton(
+                      onPressed: widget.onRetry,
+                      child: Text(lost ? "Reconnect" : "Try again"),
+                    ),
                   TextButton(onPressed: widget.onBack, child: const Text("Back to devices")),
                 ].animate(interval: 80.ms).fadeIn(duration: 250.ms).slideY(
                       begin: 0.2,
@@ -148,7 +217,7 @@ class _ConnectingViewState extends State<ConnectingView> {
 
 class LinkAnimation extends StatelessWidget {
   final LinkPhase phase;
-  const LinkAnimation({required this.phase});
+  const LinkAnimation({super.key, required this.phase});
 
   static const double _span = 128; // length of the line between the two icons
   static const double _dot = 8;

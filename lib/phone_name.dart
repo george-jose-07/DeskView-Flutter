@@ -3,11 +3,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const _key = 'phone_name';
 
-/// The name this phone shows to your laptop: the one you chose, or the phone's model.
-Future<String> loadPhoneName() async {
-  final prefs = await SharedPreferences.getInstance();
-  final saved = prefs.getString(_key);
-  if (saved != null && saved.trim().isNotEmpty) return saved.trim();
+/// The phone's own name, built from its maker and model, e.g. "Samsung SM-S918B".
+Future<String> phoneModelName() async {
   try {
     final info = await DeviceInfoPlugin().androidInfo;
     var maker = info.manufacturer;
@@ -19,6 +16,18 @@ Future<String> loadPhoneName() async {
   } catch (_) {
     return 'My phone';
   }
+}
+
+/// The name you chose for this phone in the app, or '' if you haven't chosen one.
+Future<String> loadCustomPhoneName() async {
+  final prefs = await SharedPreferences.getInstance();
+  return (prefs.getString(_key) ?? '').trim();
+}
+
+/// The name this phone shows to your laptop: the one you chose, or the phone's model.
+Future<String> loadPhoneName() async {
+  final custom = await loadCustomPhoneName();
+  return custom.isNotEmpty ? custom : await phoneModelName();
 }
 
 Future<void> savePhoneName(String name) async {

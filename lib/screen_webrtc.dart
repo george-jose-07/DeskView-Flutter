@@ -6,7 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'app_theme.dart';
+import 'connecting_screen.dart' show describeError;
 import 'desk_loader.dart';
+import 'link_watch.dart';
 import 'rtc_service.dart';
 
 /// Reads the picture size straight from a JPEG, without decoding it.
@@ -55,6 +57,9 @@ class ScreenWebRTCScreen extends StatefulWidget {
 }
 
 class _ScreenWebRTCScreenState extends State<ScreenWebRTCScreen> {
+  final _watch = LinkWatch(); // true when the connection to the laptop has dropped
+  bool _wasLost = false;
+  Timer? _frameTimer; // gives up if no picture ever arrives
   RTCDataChannel? screenChannel;
   RTCDataChannel? controlChannel;
   Uint8List? latestFrame;
@@ -89,6 +94,7 @@ class _ScreenWebRTCScreenState extends State<ScreenWebRTCScreen> {
   @override
   void initState() {
     super.initState();
+    _watch.addListener(_onLinkChange);
     open();
     _watchDevice();
     _infoTimer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -126,8 +132,16 @@ class _ScreenWebRTCScreenState extends State<ScreenWebRTCScreen> {
       screenChannel = screen;
 
       controlChannel = await RtcService.instance.openChannel("control");
+
+      _frameTimer?.cancel();
+      _frameTimer = Timer(const Duration(seconds: 15), () {
+        if (mounted && latestFrame == null && error.isEmpty) {
+          setState(() => error = "The connection opened, but the laptop sent no picture. "
+              "Check that remote access is still on, then try again.");
+        }
+      });
     } catch (e) {
-      if (mounted) setState(() => error = "Could not connect: $e");
+      if (mounted) setState(() => error = describeError(e));
     }
   }
 
@@ -137,8 +151,23 @@ class _ScreenWebRTCScreenState extends State<ScreenWebRTCScreen> {
     controlChannel?.close();
     screenChannel = null;
     controlChannel = null;
-    setState(() => error = "");
+    setState(() {
+      error = "";
+      latestFrame = null; // shows the loader until the new picture arrives
+    });
     open();
+  }
+
+  // The channels belong to the old connection, so after a reconnect open new ones
+  void _onLinkChange() {
+    if (!mounted) return;
+    if (_watch.value) {
+      _wasLost = true;
+      releaseDrag();
+    } else if (_wasLost) {
+      _wasLost = false;
+      _retry();
+    }
   }
 
   // The laptop tells us which screens exist and what quality it is sending
@@ -701,6 +730,8 @@ class _ScreenWebRTCScreenState extends State<ScreenWebRTCScreen> {
   @override
   void dispose() {
     releaseDrag();
+    _watch.dispose();
+    _frameTimer?.cancel();
     _infoTimer?.cancel();
     _deviceSub?.cancel();
     screenChannel?.close();
@@ -715,7 +746,8 @@ class _ScreenWebRTCScreenState extends State<ScreenWebRTCScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final picture = _picture();
+    // the connection-lost screen goes over the picture if the laptop drops
+    final picture = LinkGuard(watch: _watch, child: _picture());
     return PopScope(
       canPop: !landscape, // back leaves horizontal view first
       onPopInvokedWithResult: (didPop, result) {
