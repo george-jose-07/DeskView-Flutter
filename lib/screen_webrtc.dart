@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'app_theme.dart';
 import 'connecting_screen.dart' show describeError;
 import 'desk_loader.dart';
@@ -47,7 +48,7 @@ Size? _jpegSize(Uint8List b) {
   return null;
 }
 
-enum _Fit { contain, stretch }
+enum _Fit { contain, fill, stretch }
 
 class ScreenWebRTCScreen extends StatefulWidget {
   const ScreenWebRTCScreen({super.key});
@@ -76,7 +77,12 @@ class _ScreenWebRTCScreenState extends State<ScreenWebRTCScreen> {
   int _bytes = 0;
   Timer? _infoTimer;
 
-  _Fit fit = _Fit.contain;
+  // The picture fit is chosen per laptop screen (and remembered), because screens
+  // have different shapes: a wide monitor needs a different fit than a laptop panel.
+  final Map<int, _Fit> _fitByMonitor = {};
+  _Fit get fit => _fitByMonitor[monitor] ?? _Fit.contain;
+  bool _autoLandscape = false; // the phone itself is held sideways
+  bool get _wide => landscape || _autoLandscape;
   bool landscape = false;      // horizontal, full-screen view
 
   // View only is stored on the device in Firebase and enforced by the laptop
@@ -183,6 +189,7 @@ class _ScreenWebRTCScreenState extends State<ScreenWebRTCScreen> {
         quality = (msg["preset"] ?? quality).toString();
         shownWidth = (msg["width"] as num?)?.toInt();
       });
+      _loadFit(monitor);
     } catch (_) {}
   }
 
@@ -262,7 +269,9 @@ class _ScreenWebRTCScreenState extends State<ScreenWebRTCScreen> {
     }
     final scaleW = area.width / frameSize.width;
     final scaleH = area.height / frameSize.height;
-    final scale = scaleW < scaleH ? scaleW : scaleH;
+    final bigger = scaleW > scaleH ? scaleW : scaleH;
+    final smaller = scaleW < scaleH ? scaleW : scaleH;
+    final scale = fit == _Fit.fill ? bigger : smaller;
     final w = frameSize.width * scale;
     final h = frameSize.height * scale;
     return Rect.fromLTWH((area.width - w) / 2, (area.height - h) / 2, w, h);
@@ -352,30 +361,56 @@ class _ScreenWebRTCScreenState extends State<ScreenWebRTCScreen> {
 
   // ---------- horizontal (landscape) view ----------
 
-  Future<void> _setLandscape(bool on) async {
-    setState(() => landscape = on);
-    if (on) {
-      await SystemChrome.setPreferredOrientations(
-          [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+  // Hides the status and navigation bars in horizontal view, shows them otherwise
+  Future<void> _applyUiMode() async {
+    if (_wide) {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     } else {
-      await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
           overlays: SystemUiOverlay.values);
     }
   }
 
+  // The button: locks the phone into horizontal view (or lets it turn freely again)
+  Future<void> _setLandscape(bool on) async {
+    setState(() => landscape = on);
+    await SystemChrome.setPreferredOrientations(on
+        ? [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]
+        : DeviceOrientation.values);
+    await _applyUiMode();
+  }
+
   // ---------- menus ----------
+
+  Future<void> _loadFit(int index) async {
+    if (_fitByMonitor.containsKey(index)) return;
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString("screen_fit_$index");
+    for (final f in _Fit.values) {
+      if (f.name == saved && mounted) {
+        setState(() => _fitByMonitor[index] = f);
+        return;
+      }
+    }
+  }
+
+  Future<void> _saveFit(int index, _Fit f) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString("screen_fit_$index", f.name);
+  }
 
   void _onMenu(String value) {
     if (value.startsWith("q:")) {
       final preset = value.substring(2);
       setState(() => quality = preset);
       send({"type": "quality", "preset": preset});
-    } else if (value == "fit:contain") {
-      setState(() => fit = _Fit.contain);
-    } else if (value == "fit:stretch") {
-      setState(() => fit = _Fit.stretch);
+    } else if (value.startsWith("fit:")) {
+      final chosen = _Fit.values.firstWhere(
+        (f) => "fit:${f.name}" == value,
+        orElse: () => _Fit.contain,
+      );
+      setState(() => _fitByMonitor[monitor] = chosen);
+      _saveFit(monitor, chosen);
     }
   }
 
@@ -454,9 +489,13 @@ class _ScreenWebRTCScreenState extends State<ScreenWebRTCScreen> {
               checked: fit == _Fit.contain,
               child: const Text("Fit (whole screen, keeps its shape)")),
           CheckedPopupMenuItem<String>(
+              value: "fit:fill",
+              checked: fit == _Fit.fill,
+              child: const Text("Fill (no bars, crops the edges)")),
+          CheckedPopupMenuItem<String>(
               value: "fit:stretch",
               checked: fit == _Fit.stretch,
-              child: const Text("Stretch (fills the whole area)")),
+              child: const Text("Stretch (fills it, changes the shape)")),
         ],
       ),
     ];
@@ -746,14 +785,24 @@ class _ScreenWebRTCScreenState extends State<ScreenWebRTCScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Turning the phone sideways switches to the horizontal view on its own, the
+    // same one the button gives, instead of squeezing the vertical layout
+    final sideways = MediaQuery.orientationOf(context) == Orientation.landscape;
+    if (sideways != _autoLandscape) {
+      _autoLandscape = sideways;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _applyUiMode();
+      });
+    }
+
     // the connection-lost screen goes over the picture if the laptop drops
     final picture = LinkGuard(watch: _watch, child: _picture());
     return PopScope(
-      canPop: !landscape, // back leaves horizontal view first
+      canPop: !landscape, // back leaves a locked horizontal view first
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop && landscape) _setLandscape(false);
       },
-      child: landscape ? _landscapeBody(picture) : _portraitBody(picture),
+      child: _wide ? _landscapeBody(picture) : _portraitBody(picture),
     );
   }
 }

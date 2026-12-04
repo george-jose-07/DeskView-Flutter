@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// The app's font. It is declared in pubspec.yaml (assets/font/BebasNeue-Regular.ttf).
+const String appFont = 'BebasNeue';
+
 /// The colours of one theme. Read them with `context.palette`.
 class AppPalette extends ThemeExtension<AppPalette> {
   final Brightness brightness;
@@ -89,6 +92,8 @@ ThemeData themeFor(AppPalette p) {
   final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(10));
   return ThemeData(
     useMaterial3: true,
+    // Every Text, button, field, dialog and menu takes its font from here
+    fontFamily: appFont,
     colorScheme: colors,
     extensions: [p],
     scaffoldBackgroundColor: p.background,
