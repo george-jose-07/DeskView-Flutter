@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'app_theme.dart';
 import 'dashboard_screen.dart';
+import 'logo.dart';
 import 'settings_screen.dart';
 import 'ui.dart' show Skeleton, reduceMotion;
 
@@ -19,60 +20,6 @@ String _nameOf(Map<String, dynamic> d) {
 
 class DevicesScreen extends StatelessWidget {
   const DevicesScreen({super.key});
-
-  Future<String?> _askName(
-    BuildContext context, {
-    required String title,
-    required String initial,
-    required String hint,
-  }) {
-    final controller = TextEditingController(text: initial);
-    return showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 40,
-          decoration: InputDecoration(hintText: hint),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text("Cancel"),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-            child: const Text("Save"),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _renameDevice(
-    BuildContext context,
-    DocumentReference<Map<String, dynamic>> ref,
-    String current,
-  ) async {
-    final name = await _askName(
-      context,
-      title: "Name this laptop",
-      initial: current,
-      hint: "e.g. Home laptop",
-    );
-    if (name == null) return;
-    try {
-      await ref.update({"display_name": name});
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text("Could not rename: $e")),
-        );
-      }
-    }
-  }
 
   void _open(BuildContext context, _Doc doc, String name, bool access) {
     if (!access) {
@@ -120,7 +67,6 @@ class DevicesScreen extends StatelessWidget {
         access: access,
         details: details,
         onTap: () => _open(context, doc, name, access),
-        onLongPress: () => _renameDevice(context, doc.reference, name),
       )
           .animate()
           .fadeIn(duration: 300.ms, delay: (60 * (i < 8 ? i : 8)).ms)
@@ -134,7 +80,13 @@ class DevicesScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text("Your devices"),
+        title: const Row(
+          children: [
+            DeskViewLogo(size: 32),
+            SizedBox(width: 12),
+            Text("Your devices"),
+          ],
+        ),
         actions: [
           IconButton(
             icon: const Icon(Icons.tune),
@@ -176,7 +128,6 @@ class DevicesScreen extends StatelessWidget {
                   children: [
                     _Header(first: first, total: docs.length, online: online),
                     for (final (i, doc) in docs.indexed) _card(context, doc, i),
-                    const _Hint(),
                   ],
                 );
               },
@@ -216,29 +167,6 @@ class _Header extends StatelessWidget {
   }
 }
 
-class _Hint extends StatelessWidget {
-  const _Hint();
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.touch_app_outlined, size: 14, color: p.muted),
-          const SizedBox(width: 6),
-          Text(
-            "Long-press a laptop to rename it",
-            style: TextStyle(fontSize: 12, color: p.muted),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 // ---------- one laptop ----------
 
 class _DeviceCard extends StatelessWidget {
@@ -247,7 +175,6 @@ class _DeviceCard extends StatelessWidget {
   final bool access;
   final List<String> details;
   final VoidCallback onTap;
-  final VoidCallback onLongPress;
 
   const _DeviceCard({
     required this.name,
@@ -255,7 +182,6 @@ class _DeviceCard extends StatelessWidget {
     required this.access,
     required this.details,
     required this.onTap,
-    required this.onLongPress,
   });
 
   @override
@@ -275,7 +201,6 @@ class _DeviceCard extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
-            onLongPress: onLongPress,
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Row(

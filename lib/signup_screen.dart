@@ -5,6 +5,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 
 import 'app_theme.dart';
 import 'desk_loader.dart';
+import 'logo.dart';
 
 const _minPassword = 8;
 const _months = [
@@ -170,8 +171,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
                         children: [
                           Row(
                             children: [
-                              Icon(Icons.desktop_windows_outlined, color: p.accent),
-                              const SizedBox(width: 10),
+                              const DeskViewLogo(size: 40),
+                              const SizedBox(width: 12),
                               const Text(
                                 'DeskView',
                                 style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),

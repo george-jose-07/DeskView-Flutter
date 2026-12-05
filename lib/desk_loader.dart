@@ -104,7 +104,7 @@ class LinkLoader extends StatelessWidget {
         final phase = live ? LinkPhase.connecting : linkPhaseOf(rtc.status.value);
         final text = live ? detail : rtc.status.value;
         return Center(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: Column(
               mainAxisSize: MainAxisSize.min,

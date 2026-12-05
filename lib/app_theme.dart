@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// The app's font. It is declared in pubspec.yaml (assets/font/BebasNeue-Regular.ttf).
-const String appFont = 'BebasNeue';
+const String appFont = 'Saira';
 
 /// The colours of one theme. Read them with `context.palette`.
 class AppPalette extends ThemeExtension<AppPalette> {

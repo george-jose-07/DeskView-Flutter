@@ -1,7 +1,9 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import 'app_theme.dart';
 import 'desk_loader.dart';
+import 'logo.dart';
 import 'signup_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -61,9 +63,23 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    Center(
+                      child: const DeskViewLogo(size: 84)
+                          .animate()
+                          .fadeIn(duration: 400.ms)
+                          .scaleXY(begin: 0.8, end: 1, curve: Curves.easeOutBack),
+                    ),
+                    const SizedBox(height: 16),
                     const Text(
                       "DeskView",
+                      textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      "Your laptop, from your phone",
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 13, color: p.muted),
                     ),
                     const SizedBox(height: 24),
                     TextField(

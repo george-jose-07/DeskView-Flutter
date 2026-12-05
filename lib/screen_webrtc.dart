@@ -588,12 +588,14 @@ class _ScreenWebRTCScreenState extends State<ScreenWebRTCScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (ctx) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
         child: SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(8),
-            child: _controlsPanel(),
+            // scrolls when the on-screen keyboard leaves little room (horizontal view)
+            child: SingleChildScrollView(child: _controlsPanel()),
           ),
         ),
       ),
@@ -610,7 +612,7 @@ class _ScreenWebRTCScreenState extends State<ScreenWebRTCScreen> {
         color: context.palette.background,
         child: error.isNotEmpty
             ? Center(
-                child: Padding(
+                child: SingleChildScrollView(
                   padding: const EdgeInsets.all(16),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -721,19 +723,25 @@ class _ScreenWebRTCScreenState extends State<ScreenWebRTCScreen> {
         title: const Text("Screen"),
         actions: _toolButtons(),
       ),
-      body: Column(
-        children: [
-          Expanded(child: picture),
-          SafeArea(
-            top: false,
-            child: viewOnly
-                ? const SizedBox.shrink()
-                : Padding(
-              padding: const EdgeInsets.all(8),
-              child: _controlsPanel(),
+      body: LayoutBuilder(
+        builder: (context, box) => Column(
+          children: [
+            Expanded(child: picture),
+            SafeArea(
+              top: false,
+              child: viewOnly
+                  ? const SizedBox.shrink()
+                  : ConstrainedBox(
+                      // with the keyboard open the panel scrolls instead of overflowing
+                      constraints: BoxConstraints(maxHeight: box.maxHeight * 0.5),
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(8),
+                        child: _controlsPanel(),
+                      ),
+                    ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -741,6 +749,7 @@ class _ScreenWebRTCScreenState extends State<ScreenWebRTCScreen> {
   Widget _landscapeBody(Widget picture) {
     return Scaffold(
       backgroundColor: Colors.black,
+      resizeToAvoidBottomInset: false, // the keyboard sheet handles the keyboard itself
       body: Stack(
         children: [
           Positioned.fill(child: picture),
@@ -753,9 +762,12 @@ class _ScreenWebRTCScreenState extends State<ScreenWebRTCScreen> {
                 child: Material(
                   color: Colors.white.withValues(alpha: 0.85),
                   borderRadius: BorderRadius.circular(28),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: _toolButtons(inOverlay: true),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: _toolButtons(inOverlay: true),
+                    ),
                   ),
                 ),
               ),
