@@ -49,15 +49,15 @@ class _DeskViewAppState extends State<DeskViewApp> {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<String>(
-      valueListenable: ThemeController.choice,
-      builder: (context, choice, _) {
-        final fixed = palettes[choice]; // null means "auto"
+    return ListenableBuilder(
+      listenable: Listenable.merge([ThemeController.color, ThemeController.mode]),
+      builder: (context, _) {
+        final color = ThemeController.color.value;
         return MaterialApp(
           title: 'DeskView',
-          theme: themeFor(fixed ?? palettes["light"]!),
-          darkTheme: themeFor(fixed ?? palettes["midnight"]!),
-          themeMode: ThemeMode.system,
+          theme: themeFor(paletteFor(color, Brightness.light)),
+          darkTheme: themeFor(paletteFor(color, Brightness.dark)),
+          themeMode: ThemeController.mode.value,
           home: StreamBuilder<User?>(
             stream: _auth,
             builder: (context, snapshot) {

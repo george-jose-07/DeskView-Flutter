@@ -38,45 +38,87 @@ extension PaletteContext on BuildContext {
   AppPalette get palette => Theme.of(this).extension<AppPalette>()!;
 }
 
-const Map<String, AppPalette> palettes = {
-  "midnight": AppPalette(
-    background: Color(0xFF181D27), panel: Color(0xFF1F2633), line: Color(0xFF303949),
-    text: Color(0xFFE9EDF4), muted: Color(0xFF8C97AA), accent: Color(0xFF7AA7F7),
-    good: Color(0xFF63D3A0), warn: Color(0xFFF2B544), bad: Color(0xFFF26B66),
-    series1: Color(0xFFF2B544), series2: Color(0xFF6FA8FF),
-  ),
-  "ocean": AppPalette(
-    background: Color(0xFF0B2230), panel: Color(0xFF102D3F), line: Color(0xFF1D4358),
-    text: Color(0xFFE4F4F8), muted: Color(0xFF88AEBD), accent: Color(0xFF3CC8E0),
-    good: Color(0xFF4FDBB5), warn: Color(0xFFFFC65C), bad: Color(0xFFFF7B72),
-    series1: Color(0xFF3CC8E0), series2: Color(0xFFA7B8FF),
-  ),
-  "forest": AppPalette(
-    background: Color(0xFF131F19), panel: Color(0xFF1A2A21), line: Color(0xFF2B3F32),
-    text: Color(0xFFE8F1E9), muted: Color(0xFF93AB9A), accent: Color(0xFF86CF8E),
-    good: Color(0xFF86CF8E), warn: Color(0xFFE3BC5B), bad: Color(0xFFEE7B66),
-    series1: Color(0xFFD9C76A), series2: Color(0xFF6CC5B0),
-  ),
-  "plum": AppPalette(
-    background: Color(0xFF221A2C), panel: Color(0xFF2C2139), line: Color(0xFF42334F),
-    text: Color(0xFFF2EAF6), muted: Color(0xFFAC99BA), accent: Color(0xFFC795F2),
-    good: Color(0xFF75D6B0), warn: Color(0xFFF4B862), bad: Color(0xFFFF7A8E),
-    series1: Color(0xFFF29BC4), series2: Color(0xFFA9A0FF),
-  ),
-  "graphite": AppPalette(
-    background: Color(0xFF191A1C), panel: Color(0xFF222427), line: Color(0xFF35383C),
-    text: Color(0xFFECEDEE), muted: Color(0xFF999DA3), accent: Color(0xFFC9CED6),
-    good: Color(0xFF8CC7A1), warn: Color(0xFFDDB46A), bad: Color(0xFFE5807A),
-    series1: Color(0xFFD5D8DD), series2: Color(0xFF82A6C9),
-  ),
-  "light": AppPalette(
+/// The colour families you can pick. "default" is plain white / plain black.
+const List<String> themeColors = ["default", "blue", "green", "red", "purple"];
+
+/// Light mode: every colour is a soft, pale tint of itself.
+const Map<String, AppPalette> _lightPalettes = {
+  "default": AppPalette(
     brightness: Brightness.light,
-    background: Color(0xFFF3F5F8), panel: Color(0xFFFFFFFF), line: Color(0xFFDDE2EA),
-    text: Color(0xFF17202E), muted: Color(0xFF5A6678), accent: Color(0xFF2F62C9),
+    background: Color(0xFFFFFFFF), panel: Color(0xFFF4F5F7), line: Color(0xFFE1E4E8),
+    text: Color(0xFF111827), muted: Color(0xFF5A6472), accent: Color(0xFF2F62C9),
     good: Color(0xFF137A50), warn: Color(0xFF9A6200), bad: Color(0xFFC2352F),
     series1: Color(0xFFB26A00), series2: Color(0xFF2F62C9),
   ),
+  "blue": AppPalette(
+    brightness: Brightness.light,
+    background: Color(0xFFE3F0FD), panel: Color(0xFFF5F9FF), line: Color(0xFFBBD3F0),
+    text: Color(0xFF0F1D33), muted: Color(0xFF4F6580), accent: Color(0xFF1565C0),
+    good: Color(0xFF137A50), warn: Color(0xFF9A6200), bad: Color(0xFFC2352F),
+    series1: Color(0xFFB26A00), series2: Color(0xFF1565C0),
+  ),
+  "green": AppPalette(
+    brightness: Brightness.light,
+    background: Color(0xFFE4F4E8), panel: Color(0xFFF6FBF7), line: Color(0xFFB7DBC0),
+    text: Color(0xFF11261A), muted: Color(0xFF4E6A58), accent: Color(0xFF2E7D32),
+    good: Color(0xFF137A50), warn: Color(0xFF9A6200), bad: Color(0xFFC2352F),
+    series1: Color(0xFFB26A00), series2: Color(0xFF2E7D32),
+  ),
+  "red": AppPalette(
+    brightness: Brightness.light,
+    background: Color(0xFFFDE7E8), panel: Color(0xFFFFF6F6), line: Color(0xFFF0BDBF),
+    text: Color(0xFF2B1214), muted: Color(0xFF7A5557), accent: Color(0xFFC62828),
+    good: Color(0xFF137A50), warn: Color(0xFF9A6200), bad: Color(0xFFC2352F),
+    series1: Color(0xFFB26A00), series2: Color(0xFFC62828),
+  ),
+  "purple": AppPalette(
+    brightness: Brightness.light,
+    background: Color(0xFFF0E6F8), panel: Color(0xFFFAF6FD), line: Color(0xFFD9C4EA),
+    text: Color(0xFF22132F), muted: Color(0xFF6B5580), accent: Color(0xFF6A1B9A),
+    good: Color(0xFF137A50), warn: Color(0xFF9A6200), bad: Color(0xFFC2352F),
+    series1: Color(0xFFB26A00), series2: Color(0xFF6A1B9A),
+  ),
 };
+
+/// Dark mode: every colour is a deep, dark shade of itself.
+const Map<String, AppPalette> _darkPalettes = {
+  "default": AppPalette(
+    background: Color(0xFF000000), panel: Color(0xFF141414), line: Color(0xFF2A2A2A),
+    text: Color(0xFFF2F2F2), muted: Color(0xFF9A9A9A), accent: Color(0xFF7AA7F7),
+    good: Color(0xFF63D3A0), warn: Color(0xFFF2B544), bad: Color(0xFFF26B66),
+    series1: Color(0xFFF2B544), series2: Color(0xFF6FA8FF),
+  ),
+  "blue": AppPalette(
+    background: Color(0xFF081426), panel: Color(0xFF0F2140), line: Color(0xFF1D3A66),
+    text: Color(0xFFE6EEFA), muted: Color(0xFF8FA6C4), accent: Color(0xFF5FA2FF),
+    good: Color(0xFF63D3A0), warn: Color(0xFFF2B544), bad: Color(0xFFF26B66),
+    series1: Color(0xFFF2B544), series2: Color(0xFF5FA2FF),
+  ),
+  "green": AppPalette(
+    background: Color(0xFF07170E), panel: Color(0xFF0E2618), line: Color(0xFF1D4630),
+    text: Color(0xFFE6F3EA), muted: Color(0xFF8DAE98), accent: Color(0xFF5FD08A),
+    good: Color(0xFF86CF8E), warn: Color(0xFFE3BC5B), bad: Color(0xFFEE7B66),
+    series1: Color(0xFFD9C76A), series2: Color(0xFF5FD08A),
+  ),
+  "red": AppPalette(
+    background: Color(0xFF1C0709), panel: Color(0xFF2B0F12), line: Color(0xFF4D1D22),
+    text: Color(0xFFF8E8E9), muted: Color(0xFFB58F92), accent: Color(0xFFFF6B6B),
+    good: Color(0xFF63D3A0), warn: Color(0xFFF2B544), bad: Color(0xFFFF8A80),
+    series1: Color(0xFFF2B544), series2: Color(0xFFFF6B6B),
+  ),
+  "purple": AppPalette(
+    background: Color(0xFF140A24), panel: Color(0xFF1F1236), line: Color(0xFF3A2562),
+    text: Color(0xFFF0E8FA), muted: Color(0xFFA894C4), accent: Color(0xFFB98CFF),
+    good: Color(0xFF75D6B0), warn: Color(0xFFF4B862), bad: Color(0xFFFF7A8E),
+    series1: Color(0xFFF29BC4), series2: Color(0xFFB98CFF),
+  ),
+};
+
+/// The palette for a colour family in light or dark mode
+AppPalette paletteFor(String color, Brightness brightness) {
+  final set = brightness == Brightness.light ? _lightPalettes : _darkPalettes;
+  return set[color] ?? set["default"]!;
+}
 
 ThemeData themeFor(AppPalette p) {
   final colors = ColorScheme.fromSeed(seedColor: p.accent, brightness: p.brightness).copyWith(
@@ -115,20 +157,36 @@ ThemeData themeFor(AppPalette p) {
   );
 }
 
-/// The chosen theme, remembered on this phone
+/// The chosen theme, remembered on this phone: light or dark (sun / moon),
+/// plus a colour family
 class ThemeController {
-  static const _key = "theme";
-  static final ValueNotifier<String> choice = ValueNotifier("midnight");
+  static const _colorKey = "theme_color";
+  static const _darkKey = "theme_dark";
+
+  static final ValueNotifier<String> color = ValueNotifier("default");
+  static final ValueNotifier<ThemeMode> mode = ValueNotifier(ThemeMode.light);
 
   static Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getString(_key);
-    if (saved == "auto" || palettes.containsKey(saved)) choice.value = saved!;
+    final savedColor = prefs.getString(_colorKey);
+    if (savedColor != null && themeColors.contains(savedColor)) {
+      color.value = savedColor;
+    }
+    // First launch: start in whatever the phone is set to
+    final dark = prefs.getBool(_darkKey) ??
+        WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.dark;
+    mode.value = dark ? ThemeMode.dark : ThemeMode.light;
   }
 
-  static Future<void> select(String name) async {
-    choice.value = name;
+  static Future<void> selectColor(String name) async {
+    color.value = name;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_key, name);
+    await prefs.setString(_colorKey, name);
+  }
+
+  static Future<void> setDark(bool dark) async {
+    mode.value = dark ? ThemeMode.dark : ThemeMode.light;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_darkKey, dark);
   }
 }

@@ -111,9 +111,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text("Settings")),
-      body: ValueListenableBuilder<String>(
-        valueListenable: ThemeController.choice,
-        builder: (context, choice, _) => ListView(
+      body: ListenableBuilder(
+        listenable: Listenable.merge([ThemeController.color, ThemeController.mode]),
+        builder: (context, _) => ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
           // each block rises in after the one above it
           children: [
@@ -137,8 +137,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             _Section(
               title: "Appearance",
-              footer: "Auto follows your phone: Light by day, Midnight in dark mode.",
-              child: _ThemePicker(choice: choice),
+              footer: "Tap the sun or moon to switch, then pick a colour. "
+                  "Colours are soft and pale in light mode and deep and dark in dark mode.",
+              child: const _Appearance(),
             ),
             _Section(
               title: "Session",
@@ -338,52 +339,172 @@ class _Tile extends StatelessWidget {
   }
 }
 
-/// Three small previews to a row, each painted in the colours of the theme it picks
-class _ThemePicker extends StatelessWidget {
-  final String choice;
-  const _ThemePicker({required this.choice});
+/// Sun / moon switch on top, colour previews underneath
+class _Appearance extends StatelessWidget {
+  const _Appearance();
 
   @override
   Widget build(BuildContext context) {
-    final names = [...palettes.keys, "auto"];
-    return LayoutBuilder(
-      builder: (context, box) {
-        const gap = 10.0;
-        final width = (box.maxWidth - gap * 2) / 3;
-        return Wrap(
-          spacing: gap,
-          runSpacing: gap,
-          children: [
-            for (final name in names)
-              _ThemeTile(name: name, selected: name == choice, width: width),
-          ],
-        );
-      },
+    final p = context.palette;
+    final dark = p.brightness == Brightness.dark;
+    final choice = ThemeController.color.value;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        dark ? "Dark mode" : "Light mode",
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        dark ? "Easy on the eyes at night" : "Bright and clear by day",
+                        style: TextStyle(fontSize: 12, color: p.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                _SunMoonSwitch(dark: dark),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Padding(
+          padding: const EdgeInsets.only(left: 4, bottom: 8),
+          child: Text(
+            "COLOUR",
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.8,
+              color: p.muted,
+            ),
+          ),
+        ),
+        LayoutBuilder(
+          builder: (context, box) {
+            const gap = 10.0;
+            final width = (box.maxWidth - gap * 2) / 3;
+            return Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: [
+                for (final name in themeColors)
+                  _ThemeTile(
+                    name: name,
+                    // each swatch is shown in the current mode: pale when light, dark when dark
+                    palette: paletteFor(name, p.brightness),
+                    selected: name == choice,
+                    width: width,
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
     );
   }
 }
 
-class _ThemeTile extends StatelessWidget {
-  final String name;
-  final bool selected;
-  final double width;
-  const _ThemeTile({required this.name, required this.selected, required this.width});
+/// A pill with a sun on the left and a moon on the right; the knob slides between them
+class _SunMoonSwitch extends StatelessWidget {
+  final bool dark;
+  const _SunMoonSwitch({required this.dark});
 
   @override
   Widget build(BuildContext context) {
-    // "auto" is shown in whichever theme it would pick on this phone right now
-    final p = palettes[name] ??
-        (MediaQuery.platformBrightnessOf(context) == Brightness.light
-            ? palettes["light"]!
-            : palettes["midnight"]!);
+    final p = context.palette;
+    return Semantics(
+      button: true,
+      toggled: dark,
+      label: dark ? "Dark mode, switch to light" : "Light mode, switch to dark",
+      child: GestureDetector(
+        onTap: () => ThemeController.setDark(!dark),
+        child: Container(
+          width: 88,
+          height: 44,
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: p.background,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: p.line),
+          ),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  Icon(Icons.light_mode_outlined, size: 18, color: p.muted),
+                  Icon(Icons.dark_mode_outlined, size: 18, color: p.muted),
+                ],
+              ),
+              AnimatedAlign(
+                duration: const Duration(milliseconds: 250),
+                curve: Curves.easeOutCubic,
+                alignment: dark ? Alignment.centerRight : Alignment.centerLeft,
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: p.accent),
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 200),
+                    transitionBuilder: (child, anim) => RotationTransition(
+                      turns: Tween(begin: 0.85, end: 1.0).animate(anim),
+                      child: FadeTransition(opacity: anim, child: child),
+                    ),
+                    child: Icon(
+                      dark ? Icons.dark_mode : Icons.light_mode,
+                      key: ValueKey(dark),
+                      size: 20,
+                      color: p.background,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One colour preview, painted in the colours it will give the app
+class _ThemeTile extends StatelessWidget {
+  final String name;
+  final AppPalette palette;
+  final bool selected;
+  final double width;
+  const _ThemeTile({
+    required this.name,
+    required this.palette,
+    required this.selected,
+    required this.width,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
     final title = "${name[0].toUpperCase()}${name.substring(1)}";
 
     return Semantics(
       button: true,
       selected: selected,
-      label: "$title theme",
+      label: "$title colour",
       child: GestureDetector(
-        onTap: () => ThemeController.select(name),
+        onTap: () => ThemeController.selectColor(name),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           width: width,
@@ -417,20 +538,28 @@ class _ThemeTile extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 12),
-              // a tiny stand-in for a usage bar
+              // a tiny card with a stand-in usage bar
               Container(
-                height: 6,
+                padding: const EdgeInsets.all(5),
                 decoration: BoxDecoration(
-                  color: p.line,
-                  borderRadius: BorderRadius.circular(3),
+                  color: p.panel,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: p.line),
                 ),
-                child: FractionallySizedBox(
-                  alignment: Alignment.centerLeft,
-                  widthFactor: 0.6,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: p.accent,
-                      borderRadius: BorderRadius.circular(3),
+                child: Container(
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: p.line,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                  child: FractionallySizedBox(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: 0.6,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: p.accent,
+                        borderRadius: BorderRadius.circular(3),
+                      ),
                     ),
                   ),
                 ),

@@ -109,7 +109,8 @@ class _DashboardScreenState extends State<DashboardScreen>
     }
     _push(cpuHistory, _num(s['cpu_percent']));
     _push(ramHistory, _num(s['ram_percent']));
-    _push(gpuHistory, _num(s['gpu_percent']));
+    final gpu = numOrNull(s['gpu_percent']);
+    if (gpu != null) _push(gpuHistory, gpu);
     _push(downHistory, _num(s['net_down_bps']));
     _push(upHistory, _num(s['net_up_bps']));
   }
@@ -223,7 +224,11 @@ class _DashboardScreenState extends State<DashboardScreen>
               labelColor: p.text,
               unselectedLabelColor: p.muted,
               dividerColor: p.line,
-              tabs: const [Tab(text: "System"), Tab(text: "Network"), Tab(text: "About")],
+              tabs: const [
+                Tab(text: "System"),
+                Tab(text: "Network"),
+                Tab(text: "About"),
+              ],
             ),
             Expanded(
               child: TabBarView(
@@ -311,7 +316,11 @@ class _BottomAction extends StatelessWidget {
   final IconData icon;
   final String label;
   final VoidCallback onTap;
-  const _BottomAction({required this.icon, required this.label, required this.onTap});
+  const _BottomAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {

@@ -1,5 +1,4 @@
 import 'dart:math';
-import 'package:deskview/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'app_theme.dart';
 import 'ui.dart';
@@ -31,6 +30,7 @@ class SummaryHeader extends StatelessWidget {
     final cpu = numOr0(s["cpu_percent"]);
     final top = asMapList(s["top_cpu"]);
     final hw = asMap(s["gpu_hw"]);
+    final gpuPct = numOrNull(s["gpu_percent"]);
     final wifi = asMap(s["wifi"]);
     final vram = numOrNull(hw["vram_used_gb"]);
     final ramTotal = numOr0(s["ram_total_gb"]);
@@ -84,8 +84,10 @@ class SummaryHeader extends StatelessWidget {
                   children: [
                     _Meter(
                       "GPU",
-                      vram == null ? "" : "VRAM ${formatGb(vram)} GB",
-                      has ? numOr0(s["gpu_percent"]) : null,
+                      vram != null
+                          ? "VRAM ${formatGb(vram)} GB"
+                          : (has && gpuPct == null ? "not available" : ""),
+                      has ? gpuPct : null,
                     ),
                     _Meter(
                       "RAM",
@@ -93,7 +95,7 @@ class SummaryHeader extends StatelessWidget {
                       has ? ram : null,
                     ),
                     _Meter(
-                      "Disk D:",
+                      "Disk ${s["disk_name"] ?? ""}".trim(),
                       has
                           ? "R ${formatSpeed(numOr0(s["disk_read_bps"]))}  "
                               "W ${formatSpeed(numOr0(s["disk_write_bps"]))}"

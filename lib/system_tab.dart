@@ -49,7 +49,7 @@ class SystemTab extends StatelessWidget {
         format: percent,
         series: [
           Series("CPU", cpuHistory, p.series1),
-          Series("GPU", gpuHistory, p.series2),
+          if (gpuHistory.isNotEmpty) Series("GPU", gpuHistory, p.series2),
         ],
       ),
       const SizedBox(height: 10),
