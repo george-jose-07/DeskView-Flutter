@@ -40,6 +40,41 @@ class DevicesScreen extends StatelessWidget {
     );
   }
 
+  Future<void> _delete(BuildContext context, _Doc doc, String name) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text("Delete $name?"),
+        content: const Text(
+          "This removes the laptop and its connection data from your account. "
+          "It comes back, with access off, if DeskView is opened there while still signed in.",
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text("Cancel")),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text("Delete")),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final call = FirebaseFirestore.instance.collection("calls").doc(doc.id);
+    try {
+      // connection data first, while the device record still shows who owns it
+      try {
+        for (final d in (await call.collection("callerCandidates").get()).docs) {
+          await d.reference.delete();
+        }
+        await call.delete();
+      } catch (e) {
+        debugPrint("Could not delete the connection data: $e");
+      }
+      await doc.reference.delete();
+      messenger.showSnackBar(SnackBar(content: Text("$name deleted")));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text("Could not delete: $e")));
+    }
+  }
+
   Widget _card(BuildContext context, _Doc doc, int i) {
     final d = doc.data();
     final name = _nameOf(d);
@@ -67,6 +102,7 @@ class DevicesScreen extends StatelessWidget {
         access: access,
         details: details,
         onTap: () => _open(context, doc, name, access),
+        onDelete: () => _delete(context, doc, name),
       )
           .animate()
           .fadeIn(duration: 300.ms, delay: (60 * (i < 8 ? i : 8)).ms)
@@ -175,6 +211,7 @@ class _DeviceCard extends StatelessWidget {
   final bool access;
   final List<String> details;
   final VoidCallback onTap;
+  final VoidCallback onDelete;
 
   const _DeviceCard({
     required this.name,
@@ -182,6 +219,7 @@ class _DeviceCard extends StatelessWidget {
     required this.access,
     required this.details,
     required this.onTap,
+    required this.onDelete,
   });
 
   @override
@@ -246,7 +284,11 @@ class _DeviceCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Icon(Icons.chevron_right, color: p.muted),
+                  IconButton(
+                    icon: Icon(Icons.delete_outline, color: p.muted),
+                    tooltip: "Delete device",
+                    onPressed: onDelete,
+                  ),
                 ],
               ),
             ),

@@ -13,6 +13,7 @@
 - Online / offline status and remote-access on / off badges
 - OS, GPU and RAM details at a glance
 - Laptops that are online are sorted first
+- Delete a laptop and its connection data from your account
 
 ### System dashboard
 - **System tab:** live CPU, GPU and memory charts, uptime, per-core usage, drive usage, battery level, GPU details (temperature, power, clocks, fan, VRAM, throttling) and the top processes by CPU and RAM
@@ -33,10 +34,20 @@
 - Live FPS, frame size and resolution readout
 
 ### Shared folders
+- Needs **Allow shared folders** turned on at the laptop (off by default)
 - Browse the folders the laptop chooses to share
 - Download files to the phone, or open them directly
-- Upload files from the phone into a shared folder
+- Upload files from the phone into a shared folder (blocked in View only mode)
 - Progress indicator and automatic recovery after a dropped connection
+
+### Clipboard sync
+- Copy text on one device and paste it on the other while the laptop dashboard is open and DeskView is in front on the phone
+- Off by default. Turn on **Sync clipboard** in DeskView on the laptop
+- Text only, up to 32,000 characters. In View only mode, text goes from laptop to phone only
+
+### Connection approval
+- With **Ask before each connection** on, someone at the laptop must allow the phone within 25 seconds
+- The phone shows that it is waiting, or that the request was declined
 
 ### Account and settings
 - Email / password sign-up and login with Firebase Authentication
@@ -61,7 +72,7 @@
  └──────┬───────┘                                  └────────▲────────┘
         │                                                   │
         │          WebRTC peer-to-peer data channels        │
-        │   stats · screen · control · files · info         │
+        │   stats · screen · control · files · info · clip  │
         ▼                                                   │
  ┌──────────────────────────────────────────────────────────┴──┐
  │            DeskView app running on the laptop              │
@@ -79,7 +90,8 @@
 | `screen`  | JPEG frames and screen info (monitors, quality)      |
 | `control` | Mouse, keyboard, scroll, quality and monitor commands |
 | `files`   | Folder listing, downloads and uploads                |
-| info      | Wi-Fi details, scans and quality checks              |
+| `info`    | Wi-Fi details, scans and quality checks              |
+| `clipboard` | Text clipboard sync                                |
 
 ---
 
@@ -119,6 +131,7 @@ lib/
 ├── files_screen.dart       # Shared folder browser, upload / download
 │
 ├── rtc_service.dart        # WebRTC connection, signaling, retries
+├── clipboard_sync.dart     # Text clipboard sync with the laptop
 ├── info_client.dart        # Request/response channel for Wi-Fi info
 ├── link_watch.dart         # Detects dropped connections (LinkGuard)
 ├── connecting_screen.dart  # Connecting / timeout / error views
@@ -133,7 +146,7 @@ lib/
 
 ### Prerequisites
 
-- [Flutter SDK](https://docs.flutter.dev/get-started/install) with Dart `3.11.4` or newer
+- [Flutter SDK](https://docs.flutter.dev/get-started/install) `3.41` or newer (Dart `3.11.4` or newer)
 - Android Studio or the Android SDK, and an Android device or emulator
 - A **Firebase project** with:
   - Authentication (Email/Password) enabled
@@ -150,18 +163,22 @@ cd DeskView-Flutter
 # Install dependencies
 flutter pub get
 
+# Generate lib/firebase_options.dart (needs the Firebase CLI, after `firebase login`)
+dart pub global activate flutterfire_cli
+flutterfire configure --platforms=android
+
 # Run on a connected device or emulator
 flutter run
 ```
 
 ### Firebase configuration
 
-The repository includes an `android/app/google-services.json`. To use **your own** Firebase project instead:
+The app needs `lib/firebase_options.dart`, which is not in the repository; `flutterfire configure` creates it. The phone and laptop must use the same Firebase project. To set one up:
 
-1. Create a project in the [Firebase console](https://console.firebase.google.com/) and add an Android app with this project's package name.
-2. Replace `android/app/google-services.json` with the file you download.
+1. Create a project in the [Firebase console](https://console.firebase.google.com/).
+2. Run `flutterfire configure` and choose that project. The package name is `com.example.deskview`.
 3. Enable **Email/Password** sign-in and create a **Cloud Firestore** database.
-4. Set Firestore security rules so users can only access their own devices (documents in `devices` carry an `owner_uid` field).
+4. Set Firestore security rules so users can only access their own devices (documents in `devices` carry an `owner_uid` field). The owner also needs to delete their `devices` and `calls` records.
 
 > **Security note:** Firebase client config files are not secret on their own, but make sure your Firestore security rules are locked down. Consider removing `google-services.json` from version control if you do not want it public.
 
@@ -171,7 +188,7 @@ The repository includes an `android/app/google-services.json`. To use **your own
 flutter build apk --release
 ```
 
-The APK is written to `build/app/outputs/flutter-apk/app-release.apk`.
+The APK is written to `build/app/outputs/flutter-apk/app-release.apk`. Release builds are currently signed with the debug key, so add your own signing config before distributing.
 
 ### Regenerate launcher icons
 
@@ -206,7 +223,6 @@ Currently set up for **Android**. Only the `android` platform folder is present 
 
 - iOS support
 - Audio streaming
-- Clipboard sync
 - Relay (TURN) server support for restrictive networks
 
 ---

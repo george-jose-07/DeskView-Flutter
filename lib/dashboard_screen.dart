@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'about_tab.dart';
 import 'app_theme.dart';
+import 'clipboard_sync.dart';
 import 'connecting_screen.dart';
 import 'files_screen.dart';
 import 'link_watch.dart';
@@ -17,7 +18,7 @@ import 'ui.dart';
 double _num(dynamic v) => numOr0(v);
 
 /// How long the first connection may take before it counts as timed out
-const _connectTimeout = Duration(seconds: 30);
+const _connectTimeout = Duration(seconds: 50); // leaves time to approve on the laptop
 
 class DashboardScreen extends StatefulWidget {
   final String deviceId;
@@ -36,6 +37,7 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen>
     with SingleTickerProviderStateMixin {
   final rtc = RtcService.instance;
+  final _clipboard = ClipboardSync();
   final _watch = LinkWatch(); // true when a working connection has dropped
   late final TabController _tabs = TabController(length: 3, vsync: this);
 
@@ -60,6 +62,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     super.initState();
     rtc.stats.addListener(_recordHistory);
     _start();
+    _clipboard.start();
   }
 
   void _armTimeout() {
@@ -118,6 +121,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   @override
   void dispose() {
     rtc.stats.removeListener(_recordHistory);
+    _clipboard.dispose();
     _connectTimer?.cancel();
     _watch.dispose(); // before disconnect(), so leaving doesn't count as "lost"
     _tabs.dispose();

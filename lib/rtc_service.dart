@@ -122,6 +122,16 @@ class RtcService {
       bool answerSet = false;
       _subs.add(callRef.snapshots().listen((snap) async {
         final data = snap.data();
+        if (!identical(_pc, pc)) return;
+        if (data?["rejectedFor"] == sessionId) {
+          // declined on the laptop: stop, don't keep asking
+          await disconnect();
+          status.value = "Declined on the laptop. Tap Reconnect to try again.";
+          return;
+        }
+        if (data?["pendingFor"] == sessionId && data?["answerFor"] != sessionId && !connected) {
+          status.value = "Waiting for approval on the laptop...";
+        }
         if (data != null &&
             data["answer"] != null &&
             data["answerFor"] == sessionId &&
