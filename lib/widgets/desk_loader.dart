@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'app_theme.dart';
-import 'connecting_screen.dart';
-import 'rtc_service.dart';
+import '../core/theme/app_theme.dart';
+import '../screens/dashboard/connecting_screen.dart';
+import '../services/rtc_service.dart';
 import 'ui.dart' show reduceMotion;
 
 /// A loader for waiting on data: five bars rise and fall like a live meter.

@@ -9,10 +9,10 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 
-import 'connecting_screen.dart' show describeError;
-import 'desk_loader.dart';
-import 'link_watch.dart';
-import 'rtc_service.dart';
+import '../dashboard/connecting_screen.dart' show describeError;
+import '../../widgets/desk_loader.dart';
+import '../../services/link_watch.dart';
+import '../../services/rtc_service.dart';
 
 class FilesScreen extends StatefulWidget {
   const FilesScreen({super.key});

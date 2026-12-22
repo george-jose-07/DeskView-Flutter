@@ -3,12 +3,12 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'app_theme.dart';
-import 'devices_screen.dart';
+import 'core/theme/app_theme.dart';
+import 'screens/devices/devices_screen.dart';
 import 'firebase_options.dart';
-import 'login_screen.dart';
-import 'phone_registry.dart';
-import 'ui.dart' show reduceMotion;
+import 'screens/auth/login_screen.dart';
+import 'services/phone_registry.dart';
+import 'widgets/ui.dart' show reduceMotion;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();

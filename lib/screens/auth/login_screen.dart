@@ -1,9 +1,9 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'app_theme.dart';
-import 'desk_loader.dart';
-import 'logo.dart';
+import '../../core/theme/app_theme.dart';
+import '../../widgets/desk_loader.dart';
+import '../../widgets/logo.dart';
 import 'signup_screen.dart';
 
 class LoginScreen extends StatefulWidget {

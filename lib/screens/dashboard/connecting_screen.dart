@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'app_theme.dart';
-import 'ui.dart';
+import '../../core/theme/app_theme.dart';
+import '../../widgets/ui.dart';
 
 /// Where the connection to a laptop currently stands
 enum LinkPhase { connecting, retrying, reading, failed }

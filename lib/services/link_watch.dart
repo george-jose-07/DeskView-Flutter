@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'app_theme.dart';
-import 'connecting_screen.dart';
+import '../core/theme/app_theme.dart';
+import '../screens/dashboard/connecting_screen.dart';
 import 'rtc_service.dart';
 
 /// True while a connection that was working has dropped, for example because

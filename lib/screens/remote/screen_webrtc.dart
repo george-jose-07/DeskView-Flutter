@@ -6,11 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'app_theme.dart';
-import 'connecting_screen.dart' show describeError;
-import 'desk_loader.dart';
-import 'link_watch.dart';
-import 'rtc_service.dart';
+import '../../core/theme/app_theme.dart';
+import '../dashboard/connecting_screen.dart' show describeError;
+import '../../widgets/desk_loader.dart';
+import '../../services/link_watch.dart';
+import '../../services/rtc_service.dart';
 
 /// Reads the picture size straight from a JPEG, without decoding it.
 Size? _jpegSize(Uint8List b) {

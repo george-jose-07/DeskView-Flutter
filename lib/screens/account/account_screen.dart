@@ -5,9 +5,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
-import 'app_theme.dart';
-import 'desk_loader.dart';
-import 'ui.dart';
+import '../../core/theme/app_theme.dart';
+import '../../widgets/desk_loader.dart';
+import '../../widgets/ui.dart';
 
 const _months = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',

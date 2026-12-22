@@ -1,7 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
-import 'app_theme.dart';
-import 'ui.dart';
+import '../../core/theme/app_theme.dart';
+import '../../widgets/ui.dart';
 
 /// One sentence about the laptop's health, and the colour that goes with it
 (String, Color) healthOf(AppPalette p, String status, Map<String, dynamic>? s) {

@@ -1,11 +1,11 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'account_screen.dart';
-import 'app_theme.dart';
-import 'phone_name.dart';
-import 'phone_registry.dart';
-import 'rtc_service.dart';
+import '../account/account_screen.dart';
+import '../../core/theme/app_theme.dart';
+import '../../services/phone_name.dart';
+import '../../services/phone_registry.dart';
+import '../../services/rtc_service.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});

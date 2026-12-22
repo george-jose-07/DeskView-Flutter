@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'app_theme.dart';
-import 'info_client.dart';
-import 'rtc_service.dart';
-import 'ui.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../services/info_client.dart';
+import '../../../services/rtc_service.dart';
+import '../../../widgets/ui.dart';
 
 String _rssiWord(double dbm) {
   if (dbm >= -50) return "Excellent";

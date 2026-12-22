@@ -1,19 +1,19 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'about_tab.dart';
-import 'app_theme.dart';
-import 'clipboard_sync.dart';
+import 'tabs/about_tab.dart';
+import '../../core/theme/app_theme.dart';
+import '../../services/clipboard_sync.dart';
 import 'connecting_screen.dart';
-import 'files_screen.dart';
-import 'link_watch.dart';
-import 'network_tab.dart';
-import 'rtc_service.dart';
-import 'screen_webrtc.dart';
-import 'settings_screen.dart';
+import '../files/files_screen.dart';
+import '../../services/link_watch.dart';
+import 'tabs/network_tab.dart';
+import '../../services/rtc_service.dart';
+import '../remote/screen_webrtc.dart';
+import '../settings/settings_screen.dart';
 import 'summary_header.dart';
-import 'system_tab.dart';
-import 'ui.dart';
+import 'tabs/system_tab.dart';
+import '../../widgets/ui.dart';
 
 double _num(dynamic v) => numOr0(v);
 
@@ -136,6 +136,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   PreferredSizeWidget _appBar() {
     return AppBar(
       titleSpacing: 0,
+      toolbarHeight: 66,
       title: ListenableBuilder(
         listenable: Listenable.merge([rtc.status, rtc.stats, _watch]),
         builder: (context, _) {
@@ -153,6 +154,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Text(widget.deviceName, overflow: TextOverflow.ellipsis, style: displayStyle(26, color: p.text)),
               Row(
                 children: [
                   Icon(Icons.circle, size: 10, color: color),
@@ -162,7 +164,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                       message,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 15,
+                        fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: color == p.good ? p.text : color,
                       ),
@@ -170,7 +172,6 @@ class _DashboardScreenState extends State<DashboardScreen>
                   ),
                 ],
               ),
-              Muted(widget.deviceName, size: 11),
             ],
           );
         },
@@ -222,18 +223,25 @@ class _DashboardScreenState extends State<DashboardScreen>
                     .fadeIn(duration: 450.ms, delay: 150.ms)
                     .slideY(begin: -0.08, end: 0, curve: Curves.easeOut),
               ),
-            TabBar(
+            Container(
+              margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: p.panel,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: p.line),
+              ),
+              child: TabBar(
               controller: _tabs,
-              indicatorColor: p.text,
               labelColor: p.text,
               unselectedLabelColor: p.muted,
-              dividerColor: p.line,
+              dividerColor: Colors.transparent,
               tabs: const [
                 Tab(text: "System"),
                 Tab(text: "Network"),
                 Tab(text: "About"),
               ],
-            ),
+            )),
             Expanded(
               child: TabBarView(
                 controller: _tabs,
@@ -288,6 +296,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                   child: _BottomAction(
                     icon: Icons.desktop_windows_outlined,
                     label: "View screen",
+                    primary: true,
                     onTap: () => _open(const ScreenWebRTCScreen()),
                   ),
                 ),
@@ -320,10 +329,12 @@ class _BottomAction extends StatelessWidget {
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  final bool primary;
   const _BottomAction({
     required this.icon,
     required this.label,
     required this.onTap,
+    this.primary = false,
   });
 
   @override
@@ -334,8 +345,9 @@ class _BottomAction extends StatelessWidget {
       icon: Icon(icon, size: 18),
       label: Text(label),
       style: FilledButton.styleFrom(
-        backgroundColor: p.panel,
-        foregroundColor: p.text,
+        backgroundColor: primary ? null : p.panel,
+        foregroundColor: primary ? null : p.text,
+        side: primary ? null : BorderSide(color: p.line),
         minimumSize: const Size.fromHeight(48),
       ),
     );

@@ -2,11 +2,11 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'app_theme.dart';
-import 'dashboard_screen.dart';
-import 'logo.dart';
-import 'settings_screen.dart';
-import 'ui.dart' show Skeleton, reduceMotion;
+import '../../core/theme/app_theme.dart';
+import '../dashboard/dashboard_screen.dart';
+import '../../widgets/logo.dart';
+import '../settings/settings_screen.dart';
+import '../../widgets/ui.dart' show Skeleton, reduceMotion;
 
 typedef _Doc = QueryDocumentSnapshot<Map<String, dynamic>>;
 

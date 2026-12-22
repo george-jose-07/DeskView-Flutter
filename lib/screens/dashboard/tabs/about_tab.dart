@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'app_theme.dart';
-import 'desk_loader.dart';
-import 'info_client.dart';
-import 'rtc_service.dart';
-import 'ui.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../widgets/desk_loader.dart';
+import '../../../services/info_client.dart';
+import '../../../services/rtc_service.dart';
+import '../../../widgets/ui.dart';
 
 String? _s(dynamic v) {
   if (v == null) return null;

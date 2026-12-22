@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'app_theme.dart';
-import 'ui.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../widgets/ui.dart';
 
 String _uptime(int seconds) {
   final d = seconds ~/ 86400;
