@@ -1,3 +1,4 @@
+import '../../widgets/glass.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -57,7 +58,7 @@ class _LoginScreenState extends State<LoginScreen> {
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
-            child: Card(
+            child: GlassCard(
               child: Padding(
                 padding: const EdgeInsets.all(28),
                 child: Column(

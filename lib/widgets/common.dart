@@ -1,3 +1,4 @@
+import 'glass.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../core/theme/app_theme.dart';
@@ -87,7 +88,7 @@ class Panel extends StatelessWidget {
   const Panel({super.key, required this.child});
 
   @override
-  Widget build(BuildContext context) => Card(
+  Widget build(BuildContext context) => GlassCard(
     child: Padding(
       padding: const EdgeInsets.all(16),
       child: SizedBox(width: double.infinity, child: child),
@@ -195,20 +196,32 @@ class TextTabs extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: p.line),
       ),
-      child: Row(
-        children: [
+      child: Stack(children: [
+        Positioned.fill(
+          child: AnimatedAlign(
+            duration: const Duration(milliseconds: 320),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment(labels.length < 2 ? 0 : -1 + 2 * selected / (labels.length - 1), 0),
+            child: FractionallySizedBox(
+              widthFactor: 1 / labels.length,
+              heightFactor: 1,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Color.lerp(p.panel, p.accent, 0.16),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Row(children: [
           for (var i = 0; i < labels.length; i++)
             Expanded(
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () => onSelected(i),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
+                child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 9),
-                  decoration: BoxDecoration(
-                    color: i == selected ? Color.lerp(p.panel, p.accent, 0.16) : p.panel,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
                   child: Text(
                     labels[i],
                     textAlign: TextAlign.center,
@@ -221,8 +234,8 @@ class TextTabs extends StatelessWidget {
                 ),
               ),
             ),
-        ],
-      ),
+        ]),
+      ]),
     );
   }
 }

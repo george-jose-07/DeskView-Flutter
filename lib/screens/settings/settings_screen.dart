@@ -1,3 +1,4 @@
+import '../../widgets/glass.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -112,7 +113,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text("Settings")),
       body: ListenableBuilder(
-        listenable: Listenable.merge([ThemeController.color, ThemeController.mode]),
+        listenable: Listenable.merge([ThemeController.color, ThemeController.mode, ThemeController.glass]),
         builder: (context, _) => ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
           // each block rises in after the one above it
@@ -186,7 +187,7 @@ class _ProfileCard extends StatelessWidget {
     final p = context.palette;
     return Padding(
       padding: const EdgeInsets.only(bottom: 24),
-      child: Card(
+      child: GlassCard(
         margin: EdgeInsets.zero,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -273,7 +274,7 @@ class _Section extends StatelessWidget {
             ),
           ),
           if (tiles != null)
-            Card(
+            GlassCard(
               margin: EdgeInsets.zero,
               clipBehavior: Clip.antiAlias,
               child: Column(
@@ -352,7 +353,7 @@ class _Appearance extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Card(
+        GlassCard(
           margin: EdgeInsets.zero,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
@@ -377,6 +378,17 @@ class _Appearance extends StatelessWidget {
                 _SunMoonSwitch(dark: dark),
               ],
             ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        GlassCard(
+          margin: EdgeInsets.zero,
+          child: SwitchListTile(
+            title: const Text("Frosted glass", style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+            subtitle: Text("See-through cards that blur the colour behind them",
+                style: TextStyle(fontSize: 12, color: p.muted)),
+            value: ThemeController.glass.value,
+            onChanged: ThemeController.setGlass,
           ),
         ),
         const SizedBox(height: 16),

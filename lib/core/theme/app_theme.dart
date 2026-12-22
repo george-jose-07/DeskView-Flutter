@@ -78,6 +78,7 @@ TextStyle displayStyle(double size, {Color? color}) =>
     TextStyle(fontFamily: 'BebasNeue', fontSize: size, color: color, height: 1.05);
 
 ThemeData themeFor(AppPalette p) {
+  final page = ThemeController.glass.value ? Colors.transparent : p.background;
   final onAccent = p.brightness == Brightness.dark ? p.background : Colors.white;
   final soft = Color.lerp(p.panel, p.accent, 0.16)!;
   final colors = ColorScheme.fromSeed(seedColor: p.accent, brightness: p.brightness).copyWith(
@@ -98,9 +99,9 @@ ThemeData themeFor(AppPalette p) {
     useMaterial3: true,
     colorScheme: colors,
     extensions: [p],
-    scaffoldBackgroundColor: p.background,
+    scaffoldBackgroundColor: page,
     appBarTheme: AppBarTheme(
-      backgroundColor: p.background, foregroundColor: p.text,
+      backgroundColor: page, foregroundColor: p.text,
       scrolledUnderElevation: 0, titleTextStyle: displayStyle(28, color: p.text),
     ),
     cardTheme: CardThemeData(elevation: 0, margin: EdgeInsets.zero, color: p.panel, shape: round(18, p.line)),
@@ -133,12 +134,22 @@ ThemeData themeFor(AppPalette p) {
 class ThemeController {
   static const _colorKey = "theme_color";
   static const _darkKey = "theme_dark";
+  static const _glassKey = "theme_glass";
+
+  static final ValueNotifier<bool> glass = ValueNotifier(true);
+
+  static Future<void> setGlass(bool on) async {
+    glass.value = on;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_glassKey, on);
+  }
 
   static final ValueNotifier<String> color = ValueNotifier("default");
   static final ValueNotifier<ThemeMode> mode = ValueNotifier(ThemeMode.light);
 
   static Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
+    glass.value = prefs.getBool(_glassKey) ?? true;
     final savedColor = prefs.getString(_colorKey);
     if (savedColor != null && themeColors.contains(savedColor)) {
       color.value = savedColor;

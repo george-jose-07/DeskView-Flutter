@@ -1,6 +1,9 @@
+import '../../widgets/glass.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../widgets/motion.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../../core/theme/app_theme.dart';
 import '../dashboard/dashboard_screen.dart';
@@ -18,8 +21,88 @@ String _nameOf(Map<String, dynamic> d) {
   return host.isNotEmpty ? host : "Unknown";
 }
 
-class DevicesScreen extends StatelessWidget {
+class DevicesScreen extends StatefulWidget {
   const DevicesScreen({super.key});
+
+  @override
+  State<DevicesScreen> createState() => _DevicesScreenState();
+}
+
+class _DevicesScreenState extends State<DevicesScreen> {
+  final _hidden = <String>{}; // deleted, but still inside the undo window
+  Stream<QuerySnapshot<Map<String, dynamic>>>? _stream;
+
+  Query<Map<String, dynamic>> _query(String uid) =>
+      FirebaseFirestore.instance.collection("devices").where("owner_uid", isEqualTo: uid);
+
+  Future<void> _refresh(String uid) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await _query(uid).get(const GetOptions(source: Source.server));
+      if (mounted) setState(() => _stream = _query(uid).snapshots());
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text("Could not refresh: $e")));
+    }
+  }
+
+  void _undoBar(ScaffoldMessengerState messenger, String text, VoidCallback onUndo,
+      [VoidCallback? onExpire]) {
+    messenger.hideCurrentSnackBar();
+    var open = true;
+    Timer? timer;
+    final bar = messenger.showSnackBar(SnackBar(
+      content: Text(text),
+      duration: const Duration(seconds: 5),
+      action: SnackBarAction(
+        label: "Undo",
+        onPressed: () {
+          timer?.cancel();
+          onUndo();
+        },
+      ),
+    ));
+    bar.closed.then((_) => open = false);
+    // our own timer: newer Flutter keeps snackbars with actions on screen
+    timer = Timer(const Duration(seconds: 5), () {
+      if (open) bar.close();
+      onExpire?.call();
+    });
+  }
+
+  Future<void> _rename(_Doc doc, String name) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final old = (doc.data()["display_name"] ?? "").toString();
+    var text = name;
+    final next = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text("Edit name"),
+        content: TextFormField(
+          initialValue: name,
+          autofocus: true,
+          maxLength: 40,
+          decoration: const InputDecoration(helperText: "Leave empty to use the laptop's own name"),
+          onChanged: (v) => text = v,
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text("Cancel")),
+          FilledButton(onPressed: () => Navigator.pop(c, text.trim()), child: const Text("Save")),
+        ],
+      ),
+    );
+    if (next == null || next == name) return;
+    Future<void> save(String value) async {
+      try {
+        await doc.reference.update({"display_name": value});
+      } catch (e) {
+        messenger.showSnackBar(SnackBar(content: Text("Could not rename: $e")));
+      }
+    }
+
+    // not awaited: an offline write only completes once the server has it
+    save(next);
+    _undoBar(messenger, "Name updated", () => save(old));
+  }
 
   void _open(BuildContext context, _Doc doc, String name, bool access) {
     if (!access) {
@@ -27,7 +110,7 @@ class DevicesScreen extends StatelessWidget {
         const SnackBar(
           content: Text(
             "Remote access is off for this laptop. "
-            "Turn it on from the DeskView app on the laptop.",
+                "Turn it on from the DeskView app on the laptop.",
           ),
         ),
       );
@@ -48,15 +131,28 @@ class DevicesScreen extends StatelessWidget {
         title: Text("Delete $name?"),
         content: const Text(
           "This removes the laptop and its connection data from your account. "
-          "It comes back, with access off, if DeskView is opened there while still signed in.",
+              "It comes back, with access off, if DeskView is opened there while still signed in.",
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text("Cancel")),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text("Delete")),
+          HoldButton(label: "Hold to delete", onDone: () => Navigator.pop(c, true)),
         ],
       ),
     );
-    if (ok != true) return;
+    if (ok != true || !mounted) return;
+    setState(() => _hidden.add(doc.id));
+    void restore() {
+      if (mounted) setState(() => _hidden.remove(doc.id));
+    }
+
+    // nothing is removed from Firebase until the undo window closes
+    _undoBar(messenger, "$name deleted", restore, () async {
+      await _remove(messenger, doc);
+      restore();
+    });
+  }
+
+  Future<void> _remove(ScaffoldMessengerState messenger, _Doc doc) async {
     final call = FirebaseFirestore.instance.collection("calls").doc(doc.id);
     try {
       // connection data first, while the device record still shows who owns it
@@ -69,7 +165,6 @@ class DevicesScreen extends StatelessWidget {
         debugPrint("Could not delete the connection data: $e");
       }
       await doc.reference.delete();
-      messenger.showSnackBar(SnackBar(content: Text("$name deleted")));
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text("Could not delete: $e")));
     }
@@ -78,17 +173,6 @@ class DevicesScreen extends StatelessWidget {
   Widget _card(BuildContext context, _Doc doc, int i) {
     final d = doc.data();
     final name = _nameOf(d);
-    final hostname = (d["name"] ?? "").toString();
-    final custom = (d["display_name"] ?? "").toString().trim();
-    final gpu = (d["gpu_name"] ?? "").toString();
-    final os = (d["os"] ?? "").toString();
-    final ram = d["ram_total_gb"];
-    final details = <String>[
-      if (custom.isNotEmpty && hostname.isNotEmpty) hostname,
-      if (os.isNotEmpty) os,
-      if (gpu.isNotEmpty) gpu,
-      if (ram != null) "$ram GB RAM",
-    ];
     final access = d["access_granted"] == true;
     final online = d["online"] == true;
 
@@ -96,13 +180,16 @@ class DevicesScreen extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 12),
       // Cards rise in one after another the first time the list appears. Live
       // updates keep the same widgets, so they don't replay.
+      key: ValueKey(doc.id),
       child: _DeviceCard(
         name: name,
         online: online,
         access: access,
-        details: details,
         onTap: () => _open(context, doc, name, access),
-        onDelete: () => _delete(context, doc, name),
+        onMenu: (choice) {
+          if (choice == "edit") _rename(doc, name);
+          if (choice == "delete") _delete(context, doc, name);
+        },
       )
           .animate()
           .fadeIn(duration: 300.ms, delay: (60 * (i < 8 ? i : 8)).ms)
@@ -124,8 +211,8 @@ class DevicesScreen extends StatelessWidget {
           ],
         ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.tune),
+          SpinIconButton(
+            icon: Icons.tune,
             tooltip: "Settings",
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const SettingsScreen()),
@@ -135,39 +222,40 @@ class DevicesScreen extends StatelessWidget {
       ),
       body: user == null
           ? const _DeviceSkeletons()
-          : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              // A live list: costs a read only when a device changes
-              stream: FirebaseFirestore.instance
-                  .collection("devices")
-                  .where("owner_uid", isEqualTo: user.uid)
-                  .snapshots(),
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return _ErrorState(error: "${snapshot.error}");
-                }
-                if (!snapshot.hasData) return const _DeviceSkeletons();
+          : RefreshIndicator.noSpinner(
+        onRefresh: () => _refresh(user.uid),
+        child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          // A live list: costs a read only when a device changes
+          stream: _stream ??= _query(user.uid).snapshots(),
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return _ErrorState(error: "${snapshot.error}");
+            }
+            if (!snapshot.hasData) return const _DeviceSkeletons();
 
-                // laptops that are online come first, then by name
-                final docs = [...snapshot.data!.docs]..sort((a, b) {
-                    final ao = a.data()["online"] == true ? 0 : 1;
-                    final bo = b.data()["online"] == true ? 0 : 1;
-                    if (ao != bo) return ao - bo;
-                    return _nameOf(a.data()).toLowerCase().compareTo(_nameOf(b.data()).toLowerCase());
-                  });
-                if (docs.isEmpty) return const _EmptyState();
+            // laptops that are online come first, then by name
+            final docs = snapshot.data!.docs.where((d) => !_hidden.contains(d.id)).toList()..sort((a, b) {
+              final ao = a.data()["online"] == true ? 0 : 1;
+              final bo = b.data()["online"] == true ? 0 : 1;
+              if (ao != bo) return ao - bo;
+              return _nameOf(a.data()).toLowerCase().compareTo(_nameOf(b.data()).toLowerCase());
+            });
+            if (docs.isEmpty) return const _EmptyState();
 
-                final online = docs.where((d) => d.data()["online"] == true).length;
-                final first = (user.displayName ?? "").trim().split(" ").first;
+            final online = docs.where((d) => d.data()["online"] == true).length;
+            final first = (user.displayName ?? "").trim().split(" ").first;
 
-                return ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-                  children: [
-                    _Header(first: first, total: docs.length, online: online),
-                    for (final (i, doc) in docs.indexed) _card(context, doc, i),
-                  ],
-                );
-              },
-            ),
+            return ListView(
+              physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+              children: [
+                _Header(first: first, total: docs.length, online: online),
+                for (final (i, doc) in docs.indexed) _card(context, doc, i),
+              ],
+            );
+          },
+        ),
+      ),
     );
   }
 }
@@ -193,8 +281,9 @@ class _Header extends StatelessWidget {
             style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 4),
-          Text(
-            "$total ${total == 1 ? "laptop" : "laptops"} · $online online",
+          CountUp(
+            online.toDouble(),
+                (v) => "$total ${total == 1 ? "laptop" : "laptops"} · ${v.round()} online",
             style: TextStyle(fontSize: 14, color: p.muted),
           ),
         ],
@@ -209,17 +298,15 @@ class _DeviceCard extends StatelessWidget {
   final String name;
   final bool online;
   final bool access;
-  final List<String> details;
   final VoidCallback onTap;
-  final VoidCallback onDelete;
+  final ValueChanged<String> onMenu;
 
   const _DeviceCard({
     required this.name,
     required this.online,
     required this.access,
-    required this.details,
     required this.onTap,
-    required this.onDelete,
+    required this.onMenu,
   });
 
   @override
@@ -227,75 +314,73 @@ class _DeviceCard extends StatelessWidget {
     final p = context.palette;
     final ready = online && access;
 
-    return Semantics(
-      button: true,
-      label: "$name, ${online ? "online" : "offline"}, "
-          "remote access ${access ? "on" : "off"}",
-      child: Opacity(
-        // a laptop you can't use right now sits back a little
-        opacity: ready ? 1 : 0.8,
-        child: Card(
-          margin: EdgeInsets.zero,
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  _DeviceIcon(online: online, ready: ready),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                        ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
+    return PressScale(
+        child: Semantics(
+          button: true,
+          label: "$name, ${online ? "online" : "offline"}, "
+              "remote access ${access ? "on" : "off"}",
+          child: GlassCard(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: Opacity(
+              // a laptop you can't use right now sits back a little
+              opacity: ready ? 1 : 0.8,
+              child: InkWell(
+                onTap: onTap,
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    children: [
+                      _DeviceIcon(online: online, ready: ready),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            _Pill(
-                              text: online ? "Online" : "Offline",
-                              color: online ? p.good : p.muted,
+                            Text(
+                              name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                             ),
-                            _Pill(
-                              text: access ? "Access on" : "Access off",
-                              color: access ? p.accent : p.warn,
-                              icon: access ? Icons.lock_open : Icons.lock_outline,
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                _Pill(
+                                  text: online ? "Online" : "Offline",
+                                  color: online ? p.good : p.muted,
+                                ),
+                                _Pill(
+                                  text: access ? "Access on" : "Access off",
+                                  color: access ? p.accent : p.warn,
+                                  icon: access ? Icons.lock_open : Icons.lock_outline,
+                                ),
+                              ],
                             ),
                           ],
                         ),
-                        if (details.isNotEmpty) ...[
-                          const SizedBox(height: 10),
-                          Text(
-                            details.join(" · "),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12, color: p.muted),
-                          ),
+                      ),
+                      PopupMenuButton<String>(
+                        tooltip: "Device options",
+                        icon: Icon(Icons.more_vert, color: p.muted),
+                        position: PopupMenuPosition.under,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                        clipBehavior: Clip.antiAlias,
+                        onSelected: onMenu,
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(value: "edit", child: ListTile(leading: Icon(Icons.edit_outlined), title: Text("Edit name"))),
+                          PopupMenuItem(value: "delete", child: ListTile(leading: Icon(Icons.delete_outline), title: Text("Delete device"))),
                         ],
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  IconButton(
-                    icon: Icon(Icons.delete_outline, color: p.muted),
-                    tooltip: "Delete device",
-                    onPressed: onDelete,
-                  ),
-                ],
+                ),
               ),
             ),
           ),
-        ),
-      ),
-    );
+        ));
   }
 }
 
@@ -530,18 +615,18 @@ class _DeviceSkeletons extends StatelessWidget {
       separatorBuilder: (_, __) => const SizedBox(height: 12),
       itemBuilder: (_, i) => i == 0
           ? const Padding(
-              padding: EdgeInsets.fromLTRB(4, 0, 4, 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Skeleton(width: 140, height: 24, radius: 6),
-                  SizedBox(height: 10),
-                  Skeleton(width: 110, height: 13),
-                  SizedBox(height: 16),
-                  _SkeletonCard(),
-                ],
-              ),
-            )
+        padding: EdgeInsets.fromLTRB(4, 0, 4, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Skeleton(width: 140, height: 24, radius: 6),
+            SizedBox(height: 10),
+            Skeleton(width: 110, height: 13),
+            SizedBox(height: 16),
+            _SkeletonCard(),
+          ],
+        ),
+      )
           : const _SkeletonCard(),
     ),
   );
@@ -551,7 +636,7 @@ class _SkeletonCard extends StatelessWidget {
   const _SkeletonCard();
 
   @override
-  Widget build(BuildContext context) => const Card(
+  Widget build(BuildContext context) => const GlassCard(
     margin: EdgeInsets.zero,
     child: Padding(
       padding: EdgeInsets.all(16),
@@ -572,8 +657,6 @@ class _SkeletonCard extends StatelessWidget {
                     Skeleton(width: 82, height: 22, radius: 11),
                   ],
                 ),
-                SizedBox(height: 12),
-                Skeleton(width: 170, height: 11),
               ],
             ),
           ),

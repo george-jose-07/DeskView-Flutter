@@ -442,6 +442,7 @@ class _NetworkTabState extends State<NetworkTab> with AutomaticKeepAliveClientMi
         _connectionPanel(),
         _headlines(),
         _traffic(),
+        const SizedBox(height: 12),
         TextTabs(
           labels: const ["Networks", "Quality", "Details"],
           selected: _section,

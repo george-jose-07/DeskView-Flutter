@@ -1,3 +1,4 @@
+import '../../widgets/glass.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -159,7 +160,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 440),
-              child: Card(
+              child: GlassCard(
                 child: Padding(
                   padding: const EdgeInsets.all(28),
                   child: Form(

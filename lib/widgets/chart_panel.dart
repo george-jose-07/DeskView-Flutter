@@ -1,5 +1,7 @@
 import 'dart:math';
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'motion.dart';
 import '../core/theme/app_theme.dart';
 import 'common.dart';
 
@@ -55,10 +57,10 @@ class ChartPanel extends StatelessWidget {
                   children: [
                     Icon(Icons.circle, size: 8, color: s.color),
                     const SizedBox(width: 5),
-                    Text(
-                      "${s.label} ${s.values.isEmpty ? '-' : format(s.values.last)}",
-                      style: const TextStyle(fontSize: 11),
-                    ),
+                    s.values.isEmpty
+                        ? Text("${s.label} -", style: const TextStyle(fontSize: 11))
+                        : CountUp(s.values.last, (v) => "${s.label} ${format(v)}",
+                            style: const TextStyle(fontSize: 11)),
                   ],
                 ),
               Muted("max ${format(top)}", size: 11),
@@ -68,7 +70,57 @@ class ChartPanel extends StatelessWidget {
           SizedBox(
             height: 80,
             width: double.infinity,
-            child: CustomPaint(painter: _LinePainter(series, top, context.palette.line)),
+            child: LineChart(
+              LineChartData(
+                minX: 0,
+                maxX: historyLength - 1.0,
+                minY: 0,
+                maxY: top,
+                gridData: FlGridData(
+                  drawVerticalLine: false,
+                  horizontalInterval: top / 2,
+                  getDrawingHorizontalLine: (_) => FlLine(color: context.palette.line, strokeWidth: 1),
+                ),
+                titlesData: const FlTitlesData(show: false),
+                borderData: FlBorderData(show: false),
+                lineTouchData: LineTouchData(
+                  touchTooltipData: LineTouchTooltipData(
+                    getTooltipColor: (_) => context.palette.panel,
+                    fitInsideHorizontally: true,
+                    fitInsideVertically: true,
+                    getTooltipItems: (spots) => [
+                      for (final t in spots)
+                        LineTooltipItem(format(t.y), TextStyle(color: t.bar.color, fontSize: 11)),
+                    ],
+                  ),
+                ),
+                lineBarsData: [
+                  for (final s in series)
+                    LineChartBarData(
+                      // right-aligned: the newest reading sits at the right edge
+                      spots: [
+                        for (var i = 0; i < s.values.length; i++)
+                          FlSpot((historyLength - s.values.length + i).toDouble(), s.values[i].clamp(0.0, top).toDouble()),
+                      ],
+                      color: s.color,
+                      barWidth: 2,
+                      isCurved: true,
+                      preventCurveOverShooting: true,
+                      dotData: const FlDotData(show: false),
+                      belowBarData: BarAreaData(
+                        show: true,
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [s.color.withValues(alpha: 0.3), s.color.withValues(alpha: 0)],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              duration: const Duration(milliseconds: 250),
+              curve: Curves.easeOut,
+            ),
           ),
         ],
       ),
@@ -76,48 +128,3 @@ class ChartPanel extends StatelessWidget {
   }
 }
 
-class _LinePainter extends CustomPainter {
-  final List<Series> series;
-  final double top;
-  final Color base;
-  _LinePainter(this.series, this.top, this.base);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawLine(
-      Offset(0, size.height),
-      Offset(size.width, size.height),
-      Paint()..color = base,
-    );
-    for (final s in series) {
-      final data = s.values;
-      if (data.length < 2) continue;
-
-      // right-aligned: the newest reading sits at the right edge
-      double x(int i) => size.width * (historyLength - data.length + i) / (historyLength - 1);
-      double y(int i) => size.height * (1 - (data[i] / top).clamp(0.0, 1.0).toDouble());
-
-      final line = Path()..moveTo(x(0), y(0));
-      for (var i = 1; i < data.length; i++) {
-        line.lineTo(x(i), y(i));
-      }
-      final area = Path.from(line)
-        ..lineTo(size.width, size.height)
-        ..lineTo(x(0), size.height)
-        ..close();
-      canvas.drawPath(area, Paint()..color = s.color.withValues(alpha: 0.12));
-      canvas.drawPath(
-        line,
-        Paint()
-          ..color = s.color
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6
-          ..strokeJoin = StrokeJoin.round,
-      );
-    }
-  }
-
-  // The lists are updated in place, so always repaint
-  @override
-  bool shouldRepaint(_LinePainter old) => true;
-}
