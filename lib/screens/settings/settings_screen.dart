@@ -5,7 +5,6 @@ import 'package:flutter_animate/flutter_animate.dart';
 import '../account/account_screen.dart';
 import '../../core/theme/app_theme.dart';
 import '../../services/phone_name.dart';
-import '../../services/phone_registry.dart';
 import '../../services/rtc_service.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -70,7 +69,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (name == null) return;
 
     await savePhoneName(name);
-    registerThisPhone(); // keeps the saved record in Firebase in step
     await _loadName();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(

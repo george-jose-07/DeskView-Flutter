@@ -136,8 +136,7 @@ lib/
 ├── link_watch.dart         # Detects dropped connections (LinkGuard)
 ├── connecting_screen.dart  # Connecting / timeout / error views
 ├── desk_loader.dart        # Loading animations
-├── phone_name.dart         # Name of this phone
-└── phone_registry.dart     # Registers this phone in Firebase
+└── phone_name.dart         # Name of this phone
 ```
 
 ---

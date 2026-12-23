@@ -35,10 +35,44 @@ class _DevicesScreenState extends State<DevicesScreen> {
   Query<Map<String, dynamic>> _query(String uid) =>
       FirebaseFirestore.instance.collection("devices").where("owner_uid", isEqualTo: uid);
 
+  Future<void>? _checking; // one check at a time
+
+  @override
+  void initState() {
+    super.initState();
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid != null) _checkOnline(uid);
+  }
+
+  Future<void> _checkOnline(String uid) =>
+      _checking ??= _pingLaptops(uid).whenComplete(() => _checking = null);
+
+  /// Asks every laptop to answer, and marks the silent ones offline
+  Future<void> _pingLaptops(String uid) async {
+    const server = GetOptions(source: Source.server);
+    const wait = Duration(seconds: 5);
+    try {
+      final docs = (await _query(uid).get(server)).docs;
+      final ping = DateTime.now().millisecondsSinceEpoch;
+      await Future.wait(docs.map((d) => d.reference.update({'ping': ping}))).timeout(wait);
+      await Future.delayed(wait);
+      for (final d in (await _query(uid).get(server)).docs) {
+        final data = d.data();
+        // a different ping means another phone is checking: leave it to that one
+        if (data['online'] == true && data['ping'] == ping && data['pong'] != ping) {
+          await d.reference.update({'online': false});
+        }
+      }
+    } catch (e) {
+      debugPrint('Online check failed: $e');
+    }
+  }
+
   Future<void> _refresh(String uid) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
       await _query(uid).get(const GetOptions(source: Source.server));
+      await _checkOnline(uid);
       if (mounted) setState(() => _stream = _query(uid).snapshots());
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text("Could not refresh: $e")));
