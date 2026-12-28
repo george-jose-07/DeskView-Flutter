@@ -406,7 +406,7 @@ class _ScreenWebRTCScreenState extends State<ScreenWebRTCScreen> {
       send({"type": "quality", "preset": preset});
     } else if (value.startsWith("fit:")) {
       final chosen = _Fit.values.firstWhere(
-        (f) => "fit:${f.name}" == value,
+            (f) => "fit:${f.name}" == value,
         orElse: () => _Fit.contain,
       );
       setState(() => _fitByMonitor[monitor] = chosen);
@@ -505,7 +505,7 @@ class _ScreenWebRTCScreenState extends State<ScreenWebRTCScreen> {
 
   Widget keyButton(String label, String key) {
     return Padding(
-      padding: const EdgeInsets.only(right: 6),
+      padding: const EdgeInsets.only(right: 10),
       child: OutlinedButton(
         onPressed: () => send({"type": "key", "key": key}),
         child: Text(label),
@@ -515,7 +515,7 @@ class _ScreenWebRTCScreenState extends State<ScreenWebRTCScreen> {
 
   Widget hotkeyButton(String label, List<String> keys) {
     return Padding(
-      padding: const EdgeInsets.only(right: 6),
+      padding: const EdgeInsets.only(right: 10),
       child: OutlinedButton(
         onPressed: () => send({"type": "hotkey", "keys": keys}),
         child: Text(label),
@@ -551,6 +551,7 @@ class _ScreenWebRTCScreenState extends State<ScreenWebRTCScreen> {
             ),
           ],
         ),
+        const SizedBox(height: 10),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
@@ -566,6 +567,7 @@ class _ScreenWebRTCScreenState extends State<ScreenWebRTCScreen> {
             ],
           ),
         ),
+        const SizedBox(height: 10),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
@@ -612,22 +614,22 @@ class _ScreenWebRTCScreenState extends State<ScreenWebRTCScreen> {
         color: context.palette.background,
         child: error.isNotEmpty
             ? Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(error, textAlign: TextAlign.center),
-                      const SizedBox(height: 12),
-                      OutlinedButton(onPressed: _retry, child: const Text("Try again")),
-                    ],
-                  ),
-                ),
-              )
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(error, textAlign: TextAlign.center),
+                const SizedBox(height: 12),
+                OutlinedButton(onPressed: _retry, child: const Text("Try again")),
+              ],
+            ),
+          ),
+        )
             : const LinkLoader(
-                title: "Opening the laptop screen",
-                detail: "Waiting for the first picture...",
-              ),
+          title: "Opening the laptop screen",
+          detail: "Waiting for the first picture...",
+        ),
       );
     }
 
@@ -732,13 +734,13 @@ class _ScreenWebRTCScreenState extends State<ScreenWebRTCScreen> {
               child: viewOnly
                   ? const SizedBox.shrink()
                   : ConstrainedBox(
-                      // with the keyboard open the panel scrolls instead of overflowing
-                      constraints: BoxConstraints(maxHeight: box.maxHeight * 0.5),
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.all(8),
-                        child: _controlsPanel(),
-                      ),
-                    ),
+                // with the keyboard open the panel scrolls instead of overflowing
+                constraints: BoxConstraints(maxHeight: box.maxHeight * 0.5),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(8),
+                  child: _controlsPanel(),
+                ),
+              ),
             ),
           ],
         ),

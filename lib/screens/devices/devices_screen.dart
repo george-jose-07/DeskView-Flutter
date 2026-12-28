@@ -165,7 +165,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
         title: Text("Delete $name?"),
         content: const Text(
           "This removes the laptop and its connection data from your account. "
-              "It comes back, with access off, if DeskView is opened there while still signed in.",
+              "DeskView on that laptop signs out. Sign in there again to add it back.",
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text("Cancel")),

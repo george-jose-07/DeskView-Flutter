@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'tabs/about_tab.dart';
@@ -54,6 +56,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   bool _seen = false;
 
   Timer? _connectTimer;
+  StreamSubscription? _removed; // notices when this laptop is deleted
   bool _timedOut = false; // no reading arrived within _connectTimeout
   String? _startError; // an error thrown while starting the connection
 
@@ -63,6 +66,28 @@ class _DashboardScreenState extends State<DashboardScreen>
     rtc.stats.addListener(_recordHistory);
     _start();
     _clipboard.start();
+    _watchRemoval();
+  }
+
+  /// Goes back to the device list if this laptop is deleted while it is open
+  void _watchRemoval() {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+    _removed = FirebaseFirestore.instance
+        .collection('devices')
+        .where('owner_uid', isEqualTo: uid)
+        .snapshots(includeMetadataChanges: true)
+        .listen((s) {
+      if (!mounted || s.metadata.isFromCache) return;
+      if (s.docs.any((d) => d.id == widget.deviceId)) return;
+      _removed?.cancel();
+      final messenger = ScaffoldMessenger.of(context);
+      // also closes the screen view or shared folders if they are on top
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      messenger.showSnackBar(
+        SnackBar(content: Text('${widget.deviceName} was removed from your account.')),
+      );
+    }, onError: (e) => debugPrint('Removal listener: $e'));
   }
 
   void _armTimeout() {
@@ -123,6 +148,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     rtc.stats.removeListener(_recordHistory);
     _clipboard.dispose();
     _connectTimer?.cancel();
+    _removed?.cancel();
     _watch.dispose(); // before disconnect(), so leaving doesn't count as "lost"
     _tabs.dispose();
     rtc.disconnect(); // leaving this screen ends the connection
@@ -224,24 +250,24 @@ class _DashboardScreenState extends State<DashboardScreen>
                     .slideY(begin: -0.08, end: 0, curve: Curves.easeOut),
               ),
             Container(
-              margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: p.panel,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: p.line),
-              ),
-              child: TabBar(
-              controller: _tabs,
-              labelColor: p.text,
-              unselectedLabelColor: p.muted,
-              dividerColor: Colors.transparent,
-              tabs: const [
-                Tab(text: "System"),
-                Tab(text: "Network"),
-                Tab(text: "About"),
-              ],
-            )),
+                margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: p.panel,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: p.line),
+                ),
+                child: TabBar(
+                  controller: _tabs,
+                  labelColor: p.text,
+                  unselectedLabelColor: p.muted,
+                  dividerColor: Colors.transparent,
+                  tabs: const [
+                    Tab(text: "System"),
+                    Tab(text: "Network"),
+                    Tab(text: "About"),
+                  ],
+                )),
             Expanded(
               child: TabBarView(
                 controller: _tabs,
