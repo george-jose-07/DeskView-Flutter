@@ -95,6 +95,26 @@ class _AboutTabState extends State<AboutTab> with AutomaticKeepAliveClientMixin 
     super.dispose();
   }
 
+  final _closed = <String>{};
+  final _shown = <String>{};
+
+  Widget _group(String t) => Padding(
+      padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
+      child: Text(t, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)));
+
+  String _text(dynamic v, [String pad = '']) {
+    if (v is Map) return v.entries.map((e) => '\n$pad${e.key}: ${_text(e.value, '$pad  ')}').join();
+    if (v is List) return v.map((e) => _text(e, '$pad  ')).join('\n');
+    return '$v';
+  }
+
+  // MAC addresses stay hidden until tapped
+  Widget _mac(String mac) => InkWell(
+      onTap: () => setState(() => _shown.contains(mac) ? _shown.remove(mac) : _shown.add(mac)),
+      child: Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Muted(_shown.contains(mac) ? 'MAC $mac' : 'MAC hidden, tap to show')));
+
   Widget _panel(String label, String? note, List<Widget> children) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -102,14 +122,17 @@ class _AboutTabState extends State<AboutTab> with AutomaticKeepAliveClientMixin 
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Expanded(child: Muted(label)),
-                if (note != null) Muted(note),
-              ],
+            InkWell(
+              onTap: () => setState(() => _closed.contains(label) ? _closed.remove(label) : _closed.add(label)),
+              child: Row(
+                children: [
+                  Expanded(child: Muted(label)),
+                  if (note != null) Muted(note),
+                  Icon(_closed.contains(label) ? Icons.expand_more : Icons.expand_less, size: 18),
+                ],
+              ),
             ),
-            const SizedBox(height: 10),
-            ...children,
+            if (!_closed.contains(label)) ...[const SizedBox(height: 10), ...children],
           ],
         ),
       ),
@@ -140,6 +163,18 @@ class _AboutTabState extends State<AboutTab> with AutomaticKeepAliveClientMixin 
     final slots = (ram["slots"] as num?)?.toInt() ?? sticks.length;
 
     return [
+      Align(
+        alignment: Alignment.centerRight,
+        child: TextButton.icon(
+          icon: const Icon(Icons.copy, size: 16),
+          label: const Text("Copy details"),
+          onPressed: () {
+            Clipboard.setData(ClipboardData(text: _text(d)));
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Details copied")));
+          },
+        ),
+      ),
+      _group("Computer"),
       _panel("Computer", _s(sys["type"]), [
         _name(_join([sys["maker"], sys["model"]])),
         FieldGrid({
@@ -150,25 +185,10 @@ class _AboutTabState extends State<AboutTab> with AutomaticKeepAliveClientMixin 
           "Installed": _s(sys["installed"]),
         }),
       ]),
+      _group("Performance"),
       if (cpu != null)
         _panel("Processor", "${cpu["cores"]} cores   $threads threads", [
           _name(_s(cpu["name"])),
-          Wrap(
-            spacing: 4,
-            runSpacing: 4,
-            children: [
-              for (var i = 0; i < threads; i++)
-                Container(
-                  width: 16,
-                  height: 16,
-                  decoration: BoxDecoration(
-                    color: p.good,
-                    borderRadius: BorderRadius.circular(3),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 12),
           FieldGrid({
             "Top speed": mhz != null ? "${(mhz / 1000).toStringAsFixed(2)} GHz" : null,
             "Cache L2 / L3": _join([
@@ -251,6 +271,20 @@ class _AboutTabState extends State<AboutTab> with AutomaticKeepAliveClientMixin 
           },
         ),
       ]),
+      _group("Connectivity"),
+      for (final x in _ml(d["net"]))
+        _panel("${x["type"]}", "${x["status"]}", [
+          _name("${x["name"]}"),
+          FieldGrid({"Link speed": _s(x["link"]), "IP address": _s(x["ip"]), "Driver": _s(x["driver"])}),
+          if (_s(x["mac"]) != null) _mac("${x["mac"]}"),
+        ]),
+      if (_ml(d["bt"]).isNotEmpty)
+        _panel("Bluetooth", null, [
+          for (final x in _ml(d["bt"])) Text("${x["adapter"] == true ? "Adapter" : "Device"}: ${x["name"]} (${x["status"]})"),
+        ]),
+      _group("Storage"),
+      if (disks.any((x) => x["rpm"] != null))
+        _panel("Disk speed", null, [for (final x in disks) if (x["rpm"] != null) Text("${x["name"]}: ${x["rpm"]}")]),
       if (disks.isNotEmpty)
         _panel("Storage", null, [
           for (final disk in disks)
