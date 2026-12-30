@@ -1,18 +1,19 @@
-import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../dashboard/connecting_screen.dart' show describeError;
 import '../../widgets/desk_loader.dart';
 import '../../services/link_watch.dart';
-import '../../services/rtc_service.dart';
+import 'file_entry.dart';
+import 'file_views.dart';
+import 'files_channel.dart';
+import 'thumbnail_cache.dart';
 
 class FilesScreen extends StatefulWidget {
   const FilesScreen({super.key});
@@ -24,47 +25,67 @@ class FilesScreen extends StatefulWidget {
 class _FilesScreenState extends State<FilesScreen> {
   final _watch = LinkWatch(); // true when the connection to the laptop has dropped
   bool _wasLost = false;
-  RTCDataChannel? _channel;
+  final _files = FilesChannel();
+  late final _thumbnails = ThumbnailCache(_files);
   String _path = "/";
-  List<Map<String, dynamic>> _entries = [];
+  List<FileEntry> _entries = [];
   bool _truncated = false;
   bool _loading = true;
   bool _loaded = false; // true once a folder has been listed: later loads are short
   String _error = "";
 
-  // One transfer (download or upload) at a time
+  // How the folder is shown. Everything except the filter is remembered.
+  FileView _view = FileView.list;
+  SortBy _sortBy = SortBy.name;
+  bool _ascending = true;
+  bool _previews = true;
+  FileFilter _filter = FileFilter.all;
+
+  // One download, or one batch of uploads, at a time
   bool _transferring = false;
+  bool _cancelled = false; // Cancel was tapped: stop the whole batch
+  bool _skipped = false; // Skip was tapped: stop only this file
+  bool _picking = false;
+  int _batchSize = 1;
   String _progress = "";
   double? _progressValue;
   int _lastProgressMs = 0;
-
-  Completer<void>? _hello;
-  final Map<String, Completer<Map<String, dynamic>>> _pending = {};
-  int _nextId = 0;
-
-  String? _transferId;
-  Completer<String?>? _transferDone; // null = success, otherwise an error message
-  IOSink? _sink;
-  int _received = 0;
-  int _total = 0;
-  int _uploadAcked = 0;
 
   @override
   void initState() {
     super.initState();
     _watch.addListener(_onLinkChange);
+    _loadPrefs();
     _open();
   }
 
   @override
   void dispose() {
     _watch.dispose();
-    _sink?.close();
-    _channel?.close();
+    _cancelled = true;
+    _files.close();
+    _thumbnails.dispose();
     super.dispose();
   }
 
-  String _newId() => "${DateTime.now().microsecondsSinceEpoch}-${_nextId++}";
+  Future<void> _loadPrefs() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _view = FileView.values.asNameMap()[prefs.getString("files_view")] ?? _view;
+      _sortBy = SortBy.values.asNameMap()[prefs.getString("files_sort")] ?? _sortBy;
+      _ascending = prefs.getBool("files_ascending") ?? _ascending;
+      _previews = prefs.getBool("files_previews") ?? _previews;
+    });
+  }
+
+  Future<void> _savePrefs() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString("files_view", _view.name);
+    await prefs.setString("files_sort", _sortBy.name);
+    await prefs.setBool("files_ascending", _ascending);
+    await prefs.setBool("files_previews", _previews);
+  }
 
   // ---------- connection ----------
 
@@ -74,11 +95,11 @@ class _FilesScreenState extends State<FilesScreen> {
     if (!mounted) return;
     if (_watch.value) {
       _wasLost = true;
-      _finish("The connection was lost");
+      _cancelled = true; // the rest of an upload batch is dropped too
+      _files.fail("The connection was lost");
     } else if (_wasLost) {
       _wasLost = false;
-      _channel?.close();
-      _channel = null;
+      _thumbnails.clear(); // retry previews that failed when the link dropped
       setState(() {
         _loading = true;
         _error = "";
@@ -89,10 +110,7 @@ class _FilesScreenState extends State<FilesScreen> {
 
   Future<void> _open({String path = "/"}) async {
     try {
-      final ch = await RtcService.instance.openChannel("files");
-      ch.onMessage = _onMessage;
-      _channel = ch;
-      await _waitUntilReady();
+      await _files.open();
       await _load(path);
     } catch (e) {
       if (!mounted) return;
@@ -103,92 +121,6 @@ class _FilesScreenState extends State<FilesScreen> {
     }
   }
 
-  /// Says "hello" until the laptop answers, so nothing is sent before the channel is open.
-  Future<void> _waitUntilReady() async {
-    for (var i = 0; i < 20; i++) {
-      _hello = Completer<void>();
-      try {
-        _channel!.send(RTCDataChannelMessage(jsonEncode({"op": "hello"})));
-      } catch (_) {}
-      try {
-        await _hello!.future.timeout(const Duration(milliseconds: 600));
-        return;
-      } catch (_) {}
-    }
-    throw Exception("The laptop did not answer");
-  }
-
-  void _send(Map<String, dynamic> msg) {
-    _channel?.send(RTCDataChannelMessage(jsonEncode(msg)));
-  }
-
-  Future<Map<String, dynamic>> _request(Map<String, dynamic> body) {
-    final id = _newId();
-    final c = Completer<Map<String, dynamic>>();
-    _pending[id] = c;
-    _send({...body, "id": id});
-    return c.future.timeout(const Duration(seconds: 15), onTimeout: () {
-      _pending.remove(id);
-      throw Exception("No response from the laptop");
-    });
-  }
-
-  void _onMessage(RTCDataChannelMessage m) {
-    if (m.isBinary) {
-      final sink = _sink;
-      if (sink != null) {
-        sink.add(m.binary);
-        _received += m.binary.length;
-        _updateProgress("Downloading", _received, _total);
-      }
-      return;
-    }
-    final Map<String, dynamic> msg;
-    try {
-      msg = jsonDecode(m.text) as Map<String, dynamic>;
-    } catch (_) {
-      return;
-    }
-    final id = msg["id"] as String?;
-    switch (msg["op"]) {
-      case "hello":
-        if (_hello != null && !_hello!.isCompleted) _hello!.complete();
-        break;
-      case "list":
-        _pending.remove(id)?.complete(msg);
-        break;
-      case "file_start":
-        if (id == _transferId) _total = (msg["size"] as num).toInt();
-        break;
-      case "file_end":
-        if (id == _transferId) {
-          final sent = (msg["size"] as num).toInt();
-          _finish(_received == sent ? null : "The download was incomplete");
-        }
-        break;
-      case "ack":
-        if (id == _transferId) _uploadAcked = (msg["received"] as num).toInt();
-        break;
-      case "upload_done":
-        if (id == _transferId) _finish(null);
-        break;
-      case "error":
-        final text = (msg["message"] ?? "Something went wrong").toString();
-        final waiting = _pending.remove(id);
-        if (waiting != null) {
-          waiting.complete(msg);
-        } else if (id == _transferId) {
-          _finish(text);
-        }
-        break;
-    }
-  }
-
-  void _finish(String? error) {
-    final done = _transferDone;
-    if (done != null && !done.isCompleted) done.complete(error);
-  }
-
   // ---------- browsing ----------
 
   Future<void> _load(String path) async {
@@ -197,13 +129,14 @@ class _FilesScreenState extends State<FilesScreen> {
       _error = "";
     });
     try {
-      final reply = await _request({"op": "list", "path": path});
+      final reply = await _files.request({"op": "list", "path": path});
       if (reply["op"] == "error") throw Exception(reply["message"]);
       final list = (reply["entries"] as List)
-          .map((e) => Map<String, dynamic>.from(e as Map))
+          .map((e) => FileEntry.fromMap(e as Map))
           .toList();
       if (!mounted) return;
       setState(() {
+        if (path != _path) _filter = FileFilter.all;
         _path = path;
         _entries = list;
         _truncated = reply["truncated"] == true;
@@ -227,15 +160,6 @@ class _FilesScreenState extends State<FilesScreen> {
     return i <= 0 ? "/" : p.substring(0, i);
   }
 
-  String _sizeText(int bytes) {
-    if (bytes < 1024) return "$bytes B";
-    if (bytes < 1024 * 1024) return "${(bytes / 1024).toStringAsFixed(0)} KB";
-    if (bytes < 1024 * 1024 * 1024) {
-      return "${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB";
-    }
-    return "${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB";
-  }
-
   void _toast(String text) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
@@ -248,13 +172,23 @@ class _FilesScreenState extends State<FilesScreen> {
     setState(() {
       _progressValue = total > 0 ? done / total : null;
       _progress = total > 0
-          ? "$verb ${_sizeText(done)} of ${_sizeText(total)}"
-          : "$verb ${_sizeText(done)}";
+          ? "$verb ${sizeText(done)} of ${sizeText(total)}"
+          : "$verb ${sizeText(done)}";
+    });
+  }
+
+  void _startTransfer(String text, {int files = 1}) {
+    setState(() {
+      _transferring = true;
+      _cancelled = false;
+      _skipped = false;
+      _batchSize = files;
+      _progress = text;
+      _progressValue = null;
     });
   }
 
   void _endTransfer() {
-    _transferId = null;
     if (!mounted) return;
     setState(() {
       _transferring = false;
@@ -263,39 +197,34 @@ class _FilesScreenState extends State<FilesScreen> {
     });
   }
 
+  void _cancel() {
+    _cancelled = true;
+    _files.cancel();
+    setState(() => _progress = "Cancelling...");
+  }
+
+  void _skip() {
+    _skipped = true;
+    _files.cancel();
+  }
+
   Future<void> _download(String name, {required bool save}) async {
     if (_transferring) return;
+    _startTransfer("Downloading $name...");
     final dir = await getTemporaryDirectory();
     final safe = name.replaceAll(RegExp(r'[\\/:*?"<>|]'), "_");
     final file = File("${dir.path}${Platform.pathSeparator}$safe");
 
-    final id = _newId();
-    _transferId = id;
-    _transferDone = Completer<String?>();
-    _received = 0;
-    _total = 0;
-    _sink = file.openWrite();
-    setState(() {
-      _transferring = true;
-      _progress = "Downloading $name...";
-      _progressValue = null;
-    });
-
-    _send({"op": "download", "id": id, "path": _join(_path, name)});
-    final error = await _transferDone!.future.timeout(
-      const Duration(minutes: 30),
-      onTimeout: () => "The download timed out",
+    final error = await _files.download(
+      _join(_path, name),
+      file,
+      onProgress: (done, total) => _updateProgress("Downloading", done, total),
+      stillWanted: () => !_cancelled,
     );
-
-    final sink = _sink;
-    _sink = null;
-    await sink?.flush();
-    await sink?.close();
     _endTransfer();
 
     if (error != null) {
-      if (await file.exists()) await file.delete();
-      _toast(error);
+      _toast(error == cancelledTransfer ? "Download cancelled" : error);
       return;
     }
     if (save) {
@@ -334,85 +263,82 @@ class _FilesScreenState extends State<FilesScreen> {
   // ---------- upload ----------
 
   Future<void> _upload() async {
-    if (_transferring) return;
+    if (_transferring || _picking) return;
     if (_path == "/") {
       _toast("Open a shared folder first, then upload into it.");
       return;
     }
-    final result = await FilePicker.platform.pickFiles();
-    final picked =
-    (result == null || result.files.isEmpty) ? null : result.files.first;
-    final path = picked?.path;
-    if (picked == null || path == null) return;
-
-    final file = File(path);
-    final size = await file.length();
-    final id = _newId();
-    _transferId = id;
-    _transferDone = Completer<String?>();
-    _uploadAcked = 0;
-    setState(() {
-      _transferring = true;
-      _progress = "Uploading ${picked.name}...";
-      _progressValue = 0;
-    });
-
-    _send({
-      "op": "upload_start",
-      "id": id,
-      "path": _path,
-      "name": picked.name,
-      "size": size,
-    });
-
-    final raf = await file.open();
-    var sent = 0;
+    final folder = _path;
+    _picking = true;
+    final FilePickerResult? result;
     try {
-      while (sent < size && !_transferDone!.isCompleted) {
-        // Keep at most 1 MB on the way without an acknowledgement
-        while (sent - _uploadAcked > 1024 * 1024 && !_transferDone!.isCompleted) {
-          await Future.delayed(const Duration(milliseconds: 20));
-        }
-        final chunk = await raf.read(16 * 1024);
-        if (chunk.isEmpty) break;
-        _channel!.send(RTCDataChannelMessage.fromBinary(chunk));
-        sent += chunk.length;
-        _updateProgress("Uploading", sent, size);
-      }
+      result = await FilePicker.platform.pickFiles(allowMultiple: true);
     } finally {
-      await raf.close();
+      _picking = false;
     }
-    if (!_transferDone!.isCompleted) _send({"op": "upload_end", "id": id});
-    final error = await _transferDone!.future.timeout(
-      const Duration(seconds: 60),
-      onTimeout: () => "The laptop did not confirm the upload",
-    );
-    _endTransfer();
+    final picked = result?.files.where((f) => f.path != null).toList() ?? [];
+    if (picked.isEmpty || !mounted || _transferring) return;
 
-    if (error != null) {
-      _toast(error);
-      return;
+    _startTransfer("Uploading...", files: picked.length);
+    var uploaded = 0;
+    final failed = <String>[];
+    for (final (i, f) in picked.indexed) {
+      if (_cancelled || !mounted) break;
+      _skipped = false;
+      final label = picked.length == 1
+          ? "Uploading ${f.name}"
+          : "Uploading ${i + 1} of ${picked.length}: ${f.name}";
+      setState(() {
+        _progress = label;
+        _progressValue = 0;
+      });
+      String? error;
+      try {
+        error = await _files.upload(
+          folder,
+          f.name,
+          File(f.path!),
+          onProgress: (done, total) => _updateProgress("$label\n", done, total),
+          stillWanted: () => !_cancelled && !_skipped,
+        );
+      } catch (e) {
+        error = "$e";
+      }
+      if (error == null) {
+        uploaded++;
+      } else if (error != cancelledTransfer) {
+        failed.add("${f.name}: $error");
+      }
     }
-    _toast("Uploaded ${picked.name}");
-    await _load(_path);
+    final cancelled = _cancelled && !_watch.value; // not when the link dropped
+    _endTransfer();
+    if (!mounted) return;
+
+    final parts = [
+      "Uploaded $uploaded of ${picked.length}",
+      if (cancelled) "cancelled",
+      if (failed.isNotEmpty) "${failed.length} failed (${failed.first})",
+    ];
+    _toast(parts.join(", "));
+    if (!_watch.value) await _load(folder);
   }
 
   // ---------- screen ----------
 
-  void _fileActions(String name, int size) {
+  void _fileActions(FileEntry e) {
     showModalBottomSheet(
       context: context,
       builder: (sheetContext) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ListTile(title: Text(name), subtitle: Text(_sizeText(size))),
+            ListTile(title: Text(e.name), subtitle: Text(sizeText(e.size))),
             ListTile(
               leading: const Icon(Icons.download),
               title: const Text("Save to phone"),
               onTap: () {
                 Navigator.pop(sheetContext);
-                _download(name, save: true);
+                _download(e.name, save: true);
               },
             ),
             ListTile(
@@ -420,7 +346,7 @@ class _FilesScreenState extends State<FilesScreen> {
               title: const Text("Open"),
               onTap: () {
                 Navigator.pop(sheetContext);
-                _download(name, save: false);
+                _download(e.name, save: false);
               },
             ),
           ],
@@ -429,19 +355,147 @@ class _FilesScreenState extends State<FilesScreen> {
     );
   }
 
-  Widget _row(Map<String, dynamic> e) {
-    final isDir = e["dir"] == true;
-    final name = (e["name"] ?? "").toString();
-    final size = (e["size"] as num?)?.toInt() ?? 0;
-    return ListTile(
-      leading: Icon(isDir ? Icons.folder : Icons.insert_drive_file_outlined),
-      title: Text(name),
-      subtitle: isDir ? null : Text(_sizeText(size)),
-      onTap: _transferring
-          ? null
-          : () => isDir ? _load(_join(_path, name)) : _fileActions(name, size),
+  VoidCallback? _tap(FileEntry e) => _transferring
+      ? null
+      : () => e.isDir ? _load(_join(_path, e.name)) : _fileActions(e);
+
+  Widget _filterBar() => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Row(
+          children: [
+            for (final f in FileFilter.values)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(
+                  label: Text(f.label),
+                  selected: f == _filter,
+                  onSelected: (_) => setState(() => _filter = f),
+                ),
+              ),
+          ],
+        ),
+      );
+
+  Widget _folder() {
+    final shown = arrange(
+      _entries,
+      sortBy: _sortBy,
+      ascending: _ascending,
+      filter: _filter,
+    );
+    final note = _truncated
+        ? const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text("Only the first items are shown."),
+          )
+        : null;
+    // a new key per folder and view, so scrolling starts at the top
+    final key = ValueKey("$_path:${_view.name}");
+
+    if (shown.isEmpty) {
+      return Center(child: Text("No ${_filter.label.toLowerCase()} in this folder."));
+    }
+    if (_view == FileView.grid) {
+      return CustomScrollView(
+        key: key,
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.all(12),
+            sliver: SliverGrid.builder(
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 130,
+                mainAxisSpacing: 12,
+                crossAxisSpacing: 12,
+                childAspectRatio: 0.85,
+              ),
+              itemCount: shown.length,
+              itemBuilder: (_, i) {
+                final e = shown[i];
+                return FileTile(
+                  key: ValueKey(e.name),
+                  entry: e,
+                  path: _join(_path, e.name),
+                  thumbnails: _previews ? _thumbnails : null,
+                  onTap: _tap(e),
+                );
+              },
+            ),
+          ),
+          if (note != null) SliverToBoxAdapter(child: note),
+        ],
+      );
+    }
+    return ListView.builder(
+      key: key,
+      itemCount: shown.length + (note == null ? 0 : 1),
+      itemBuilder: (_, i) {
+        if (i == shown.length) return note!;
+        final e = shown[i];
+        return FileRow(
+          key: ValueKey(e.name),
+          entry: e,
+          compact: _view == FileView.compact,
+          onTap: _tap(e),
+        )
+            .animate()
+            .fadeIn(duration: 250.ms, delay: (30 * (i < 12 ? i : 12)).ms)
+            .slideX(begin: 0.04, end: 0, curve: Curves.easeOut);
+      },
     );
   }
+
+  Widget _sortMenu() => PopupMenuButton<SortBy>(
+        icon: const Icon(Icons.sort),
+        tooltip: "Sort",
+        // picking the current choice again reverses the order
+        onSelected: (s) {
+          setState(() {
+            _ascending = s == _sortBy ? !_ascending : true;
+            _sortBy = s;
+          });
+          _savePrefs();
+        },
+        itemBuilder: (_) => [
+          for (final s in SortBy.values)
+            CheckedPopupMenuItem(
+              value: s,
+              checked: s == _sortBy,
+              child: Text(
+                s == _sortBy ? "${s.label} ${_ascending ? '↑' : '↓'}" : s.label,
+              ),
+            ),
+        ],
+      );
+
+  Widget _viewMenu() => PopupMenuButton<Object>(
+        icon: Icon(_view.icon),
+        tooltip: "View",
+        onSelected: (v) {
+          setState(() {
+            if (v is FileView) {
+              _view = v;
+            } else {
+              _previews = !_previews;
+            }
+          });
+          _savePrefs();
+        },
+        itemBuilder: (_) => [
+          for (final v in FileView.values)
+            CheckedPopupMenuItem<Object>(
+              value: v,
+              checked: v == _view,
+              child: Text(v.label),
+            ),
+          const PopupMenuDivider(),
+          CheckedPopupMenuItem<Object>(
+            value: "previews",
+            checked: _previews,
+            child: const Text("Image previews in grid"),
+          ),
+        ],
+      );
 
   Widget _body() {
     if (_loading) {
@@ -484,20 +538,10 @@ class _FilesScreenState extends State<FilesScreen> {
         ),
       );
     }
-    return ListView(
-      // a new key per folder, so each folder's rows reveal again
-      key: ValueKey(_path),
+    return Column(
       children: [
-        for (final (i, e) in _entries.indexed)
-          _row(e)
-              .animate()
-              .fadeIn(duration: 250.ms, delay: (30 * (i < 12 ? i : 12)).ms)
-              .slideX(begin: 0.04, end: 0, curve: Curves.easeOut),
-        if (_truncated)
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: Text("Only the first items are shown."),
-          ),
+        _filterBar(),
+        Expanded(child: _folder()),
       ],
     );
   }
@@ -514,6 +558,8 @@ class _FilesScreenState extends State<FilesScreen> {
         appBar: AppBar(
           title: Text(_path == "/" ? "Files" : _path),
           actions: [
+            _sortMenu(),
+            _viewMenu(),
             IconButton(
               icon: const Icon(Icons.upload_file),
               tooltip: "Upload to this folder",
@@ -522,7 +568,12 @@ class _FilesScreenState extends State<FilesScreen> {
             IconButton(
               icon: const Icon(Icons.refresh),
               tooltip: "Refresh",
-              onPressed: _transferring ? null : () => _load(_path),
+              onPressed: _transferring
+                  ? null
+                  : () {
+                      _thumbnails.clear();
+                      _load(_path);
+                    },
             ),
           ],
         ),
@@ -533,8 +584,23 @@ class _FilesScreenState extends State<FilesScreen> {
             if (_transferring) ...[
               LinearProgressIndicator(value: _progressValue),
               Padding(
-                padding: const EdgeInsets.all(8),
-                child: Text(_progress),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(_progress, maxLines: 3, overflow: TextOverflow.ellipsis),
+                    ),
+                    if (_batchSize > 1)
+                      TextButton(
+                        onPressed: _cancelled ? null : _skip,
+                        child: const Text("Skip"),
+                      ),
+                    TextButton(
+                      onPressed: _cancelled ? null : _cancel,
+                      child: Text(_batchSize > 1 ? "Cancel all" : "Cancel"),
+                    ),
+                  ],
+                ),
               ),
             ],
             Expanded(child: _body()),
