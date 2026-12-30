@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../account/account_screen.dart';
 import '../../core/theme/app_theme.dart';
+import '../../services/app_cache.dart';
 import '../../services/phone_name.dart';
 import '../../services/rtc_service.dart';
+import '../files/file_views.dart' show sizeText;
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -16,11 +18,13 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   String? _deviceName; // null while it is being read
+  int? _cacheBytes; // null while counting or clearing
 
   @override
   void initState() {
     super.initState();
     _loadName();
+    _loadCacheSize();
   }
 
   Future<void> _loadName() async {
@@ -75,6 +79,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
       content: Text('Your laptop will show this phone as "$_deviceName" '
           'the next time you connect.'),
     ));
+  }
+
+  // ---------- cache ----------
+
+  Future<void> _loadCacheSize() async {
+    final bytes = await AppCache.size();
+    if (mounted) setState(() => _cacheBytes = bytes);
+  }
+
+  Future<void> _clearCache() async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text("Clear cache?"),
+        content: const Text("Temporary copies and previews will be deleted. "
+            "Files you saved to your phone are not touched."),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text("Cancel")),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text("Clear")),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+
+    setState(() => _cacheBytes = null);
+    var message = "Cache cleared";
+    try {
+      await AppCache.clear();
+    } catch (e) {
+      message = "Could not clear the cache: $e";
+    }
+    await _loadCacheSize();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
   // ---------- log out ----------
@@ -139,6 +177,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
               footer: "Tap the sun or moon to switch, then pick a colour. "
                   "Colours are soft and pale in light mode and deep and dark in dark mode.",
               child: const _Appearance(),
+            ),
+            _Section(
+              title: "Storage",
+              tiles: [
+                _Tile(
+                  icon: Icons.cleaning_services_outlined,
+                  title: "Clear cache",
+                  subtitle: _cacheBytes == null ? "Working..." : sizeText(_cacheBytes!),
+                  onTap: _cacheBytes == null || _cacheBytes == 0 ? null : _clearCache,
+                ),
+              ],
+              footer: "Temporary files left over from downloads, uploads and previews.",
             ),
             _Section(
               title: "Session",

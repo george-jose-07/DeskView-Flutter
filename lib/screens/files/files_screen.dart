@@ -311,6 +311,10 @@ class _FilesScreenState extends State<FilesScreen> {
       }
     }
     final cancelled = _cancelled && !_watch.value; // not when the link dropped
+    // the picker leaves a copy of every chosen file in the cache
+    try {
+      await FilePicker.platform.clearTemporaryFiles();
+    } catch (_) {}
     _endTransfer();
     if (!mounted) return;
 
